@@ -121,6 +121,7 @@ app.put('/api/settings', wrap((req, res) => {
   if (minWords > maxWords) throw fail(400, 'La longueur minimale ne peut pas dépasser la longueur maximale.');
   Object.assign(s, { zone, brandName, minWords, maxWords });
   if (typeof b.simulate === 'boolean') s.simulate = b.simulate;
+  if (typeof b.autoDraft === 'boolean') s.autoDraft = b.autoDraft;
   store.saveSettings(s);
   res.json(publicSettings(s));
 }));
@@ -220,8 +221,10 @@ app.post('/api/category/ensure', wrap(async (req, res) => {
 }));
 
 // --- Articles ---
-const batch = { running: false, total: 0, done: 0, errors: [], notes: [] };
+const batch = { running: false, total: 0, done: 0, errors: [], notes: [], failed: [] };
 const limitsNow = () => { const s = store.getSettings(); return { min: s.minWords || rules.MIN_WORDS, max: s.maxWords || rules.MAX_WORDS }; };
+// Article importé de WordPress avec des éléments que l'outil ne sait pas afficher : on ne le modifie pas d'ici.
+const assertEditable = (a) => { if (a.imported) throw fail(409, 'Cet article vient de WordPress et contient des éléments (images, mises en page) que l\'outil ne sait pas reproduire. Modifiez-le directement dans WordPress ; ici vous pouvez le programmer, le publier ou le remettre en brouillon.'); };
 const checkArt = (a) => rules.checkArticle(a, limitsNow());
 const articleView = (a) => arts.view(a, limitsNow());
 
@@ -304,6 +307,43 @@ app.get('/api/month', wrap((req, res) => {
 
 app.get('/api/articles', wrap(async (req, res) => { await syncScheduled(); res.json(store.getArticles().map(articleView).reverse()); }));
 
+// Retrouve les brouillons et articles programmés présents sur WordPress (après une réinitialisation du tableau de bord, par exemple).
+// WordPress est la source de vérité : on n'ajoute que ce qui manque, et on aligne le statut de ce qui existe déjà.
+const norm = (h) => arts.hashContent(h);
+async function importFromWp() {
+  if (isSimulated()) throw fail(400, 'Mode démonstration : aucune récupération depuis WordPress.');
+  if (!wp.configured()) throw fail(400, 'WordPress n\'est pas configuré (Réglages, Connexions).');
+  let posts;
+  try { posts = await wp.listPosts(); } catch (e) { throw fail(502, 'Impossible de lire les articles de WordPress : ' + e.message); }
+  const list = store.getArticles();
+  let added = 0, updated = 0;
+  for (const p of posts) {
+    const status = p.status === 'future' ? 'programme' : 'brouillon_wp';
+    const scheduledAt = p.status === 'future' && p.date_gmt ? new Date(p.date_gmt + 'Z').toISOString() : undefined;
+    const known = list.find((a) => a.wpId === p.id && !a.simulated);
+    if (known) {
+      if (known.status !== status || (scheduledAt && known.scheduledAt !== scheduledAt)) { known.status = status; if (scheduledAt) known.scheduledAt = scheduledAt; else delete known.scheduledAt; updated += 1; }
+      continue;
+    }
+    const raw = (p.content && (p.content.raw || p.content.rendered)) || '';
+    const meta = p.meta && typeof p.meta === 'object' && !Array.isArray(p.meta) ? p.meta : {};
+    const title = ((p.title && (p.title.raw || p.title.rendered)) || '').trim() || '(sans titre)';
+    const html = ai.sanitizeHtml(raw);
+    const kw = String(meta._yoast_wpseo_focuskw || '').trim() || title;
+    list.push({
+      id: crypto.randomUUID(), topicId: null, keyword: kw, focusKeyphrase: kw, city: '', createdAt: new Date().toISOString(), status, wpId: p.id, wpLink: p.link, simulated: false,
+      title, metaTitle: String(meta._yoast_wpseo_title || '').replace(/\s*%%sep%%\s*%%sitename%%\s*$/, '') || title, metaDescription: String(meta._yoast_wpseo_metadesc || ''),
+      slug: p.slug || ai.slugify(title), htmlContent: html, internalLinkSuggestions: [], faitsAVerifier: [], warnings: [], wordCount: rules.countWords(html),
+      versionAt: new Date().toISOString(), versionLabel: 'Récupéré depuis WordPress', yoast: !!meta._yoast_wpseo_focuskw,
+      wpSyncHash: arts.hashContent(raw), imported: norm(html) !== norm(raw), ...(scheduledAt ? { scheduledAt } : {}),
+    });
+    added += 1;
+  }
+  if (added || updated) store.saveArticles(list);
+  return { added, updated, found: posts.length };
+}
+app.post('/api/articles/import', wrap(async (req, res) => res.json(await importFromWp())));
+
 // Supprime les articles de démonstration (localement seulement : ils n'existent pas vraiment sur le site).
 app.post('/api/articles/purge-demo', wrap((req, res) => {
   const list = store.getArticles();
@@ -345,6 +385,13 @@ function resolveTopic(b, s) {
   return { id: null, keyword, city: clean(b.city, 60) };
 }
 
+// Brouillon automatique : chaque article rédigé est aussitôt mis en brouillon sur WordPress (invisible du public), pour ne jamais être
+// perdu si le tableau de bord est réinitialisé. Un échec n'annule pas l'article : il reste ici « en attente ».
+async function autoDraftIfWanted(rec, s) {
+  if (s.autoDraft === false || isSimulated() || !wp.configured()) return '';
+  try { await pushDraft(rec); saveArticle(rec); return ''; } catch (e) { log.warn('Brouillon automatique impossible', e); return e.message; }
+}
+
 // Mode « Un article » : rédigé, rangé dans « Articles » (en attente), prêt à être modifié, envoyé ou programmé.
 app.post('/api/write/one', wrap(async (req, res) => {
   const s = store.getSettings();
@@ -354,7 +401,8 @@ app.post('/api/write/one', wrap(async (req, res) => {
   const art = await ai.generateArticle(topic, s, lastAuditPages());
   const rec = makeRecord(topic, art);
   store.saveArticles([...store.getArticles(), rec]);
-  res.json({ article: articleView(rec) });
+  const draftErr = await autoDraftIfWanted(rec, s);
+  res.json({ article: articleView(rec), ...(draftErr ? { draftError: draftErr } : {}) });
 }));
 
 // Ce qui serait envoyé à l'IA pour ce sujet (pour vérifier que le sujet et la ville sont bien pris en compte).
@@ -399,7 +447,7 @@ app.post('/api/write/batch', wrap((req, res) => {
   });
   assertWriteReady(s);
   takeWriteSlot(todo.length);
-  Object.assign(batch, { running: true, total: todo.length, done: 0, errors: [], notes: [] });
+  Object.assign(batch, { running: true, total: todo.length, done: 0, errors: [], notes: [], failed: [] });
   res.status(202).json({ started: todo.length });
 
   (async () => {
@@ -409,11 +457,14 @@ app.post('/api/write/batch', wrap((req, res) => {
         const art = await ai.generateArticle(topic, s, pages);
         const rec = makeRecord(topic, art, { plannedDate });
         store.saveArticles([...store.getArticles(), rec]);
+        const draftErr = await autoDraftIfWanted(rec, s);
+        if (draftErr) batch.notes.push(`« ${topic.keyword} » : rédigé, mais pas encore mis en brouillon sur WordPress (${draftErr}). Il reste ici ; utilisez « Envoyer en brouillon ».`);
         const c = checkArt(rec);
         if (!c.inRange) batch.notes.push(`« ${topic.keyword} » : ${c.words} mots (attendu ${c.limits.min} à ${c.limits.max}). À régénérer ou à corriger avant de le programmer.`);
       } catch (e) {
         log.error(`Rédaction échouée pour « ${topic.keyword} »`, e);
         batch.errors.push(`${topic.keyword} : ${e.message}`);
+        batch.failed.push({ keyword: topic.keyword, city: topic.city || '', plannedDate }); // pour le bouton « Relancer »
       }
       batch.done += 1;
     }
@@ -479,6 +530,7 @@ async function commitEdit(list, a, fields, label, { force = false } = {}) {
 
 app.put('/api/articles/:id', wrap(async (req, res) => {
   const { list, a } = findArticle(req.params.id);
+  assertEditable(a);
   if (a.status === 'publie') throw fail(409, 'Cet article est publié : modifiez-le directement dans WordPress.');
   const fields = cleanEditFields(req.body || {});
   const changed = !arts.sameFields(a, fields);
@@ -491,6 +543,7 @@ app.put('/api/articles/:id', wrap(async (req, res) => {
 const localLive = (a) => ({ slug: a.slug, meta: { _yoast_wpseo_focuskw: a.focusKeyphrase || a.keyword, _yoast_wpseo_title: `${a.metaTitle || a.title} %%sep%% %%sitename%%`, _yoast_wpseo_metadesc: a.metaDescription }, content: a.htmlContent });
 app.post('/api/articles/:id/ai-edit', wrap(async (req, res) => {
   const { list, a } = findArticle(req.params.id);
+  assertEditable(a);
   if (a.status === 'publie') throw fail(409, 'Cet article est publié : modifiez-le directement dans WordPress.');
   const b = req.body || {};
   const instruction = typeof b.instruction === 'string' ? b.instruction.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 2000) : '';
@@ -541,6 +594,7 @@ app.post('/api/articles/:id/revert', wrap(async (req, res) => {
 // Régénérer : un nouvel article pour le même sujet. L'ancien texte reste dans l'historique.
 app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
   const { list, a } = findArticle(req.params.id);
+  assertEditable(a);
   if (a.status === 'publie') throw fail(409, 'Cet article est publié : il ne peut plus être régénéré ici.');
   assertSameMode(a, 'régénérer');
   const s = store.getSettings();

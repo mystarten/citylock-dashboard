@@ -239,3 +239,107 @@ test('bilan du mois et retour en brouillon d\'un article publié (faux WordPress
     assert.ok((await call('GET', '/api/publications')).json.some((e) => e.kind === 'annulation'));
   } finally { r.stop(); }
 });
+
+test('JSON de l\'IA : retours à la ligne et virgules en trop réparés, une seule relance si illisible, aucune relance si coupé', async () => {
+  const http = require('http');
+  const art = { title: 'Titre', metaTitle: 'M', metaDescription: 'D', slug: 't', htmlContent: bodyWords(750), internalLinkSuggestions: [], faitsAVerifier: [] };
+  let mode = 'newline', calls = 0;
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => { b += c; });
+    req.on('end', () => {
+      calls += 1;
+      const send = (content, fr = 'stop') => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: fr, message: { content } }] })); };
+      if (mode === 'newline') return send(JSON.stringify(art).replace('"title":"Titre"', '"title":"Ti\ntre"').replace(/}$/, ',}'));   // retour à la ligne dans un texte + virgule en trop
+      if (mode === 'retry') return send(calls === 1 ? '{"title": "coupé net...' : JSON.stringify(art));
+      if (mode === 'never') return send('pas du json du tout');
+      if (mode === 'cut') return send('{"title":"Coupé","htmlContent":"<p>début', 'length');
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const saved = { ...process.env };
+  const gen = () => ai.generateArticle({ keyword: 'alarme' }, { brandName: 'C', zone: 'Z', aiModel: 'test/m', systemPrompt: require('../lib/defaultRules') }, []);
+  try {
+    Object.assign(process.env, { SIMULATE: 'false', OPENROUTER_BASE_URL: `http://127.0.0.1:${srv.address().port}`, OPENROUTER_API_KEY: 'cle-test-0000' });
+    calls = 0; mode = 'newline'; assert.ok((await gen()).title.startsWith('Ti'), 'réparé'); assert.strictEqual(calls, 1, 'réparé sans relance');
+    calls = 0; mode = 'retry'; assert.strictEqual((await gen()).title, 'Titre'); assert.strictEqual(calls, 2, 'une seule relance');
+    calls = 0; mode = 'never'; await assert.rejects(() => gen(), /pas au format attendu/); assert.strictEqual(calls, 2, 'jamais plus d\'une relance');
+    calls = 0; mode = 'cut'; await assert.rejects(() => gen(), /coupée avant la fin/); assert.strictEqual(calls, 1, 'pas de relance quand la réponse est coupée');
+  } finally { Object.assign(process.env, saved); process.env.SIMULATE = 'true'; delete process.env.OPENROUTER_BASE_URL; srv.close(); }
+});
+
+test('retrouver ses articles sur WordPress après une réinitialisation ; articles importés protégés', async () => {
+  const r = await setupReal(server);
+  const { call, fake, store } = r;
+  try {
+    // trois articles présents sur le site : un fait par l'outil (texte simple), un avec image et mise en page, un programmé
+    const toolText = ai.sanitizeHtml(good('alarme maison') + bodyWords(750)); // texte tel que l'outil l'envoie (déjà nettoyé)
+    const put = (o) => { const id = 500 + fake.wpPosts.size; fake.wpPosts.set(id, { id, link: `http://x/?p=${id}`, status: 'draft', slug: 's' + id, ...o }); return id; };
+    const idA = put({ title: 'Alarme maison : le guide', content: toolText, meta: { _yoast_wpseo_focuskw: 'alarme maison', _yoast_wpseo_title: 'Alarme maison : guide %%sep%% %%sitename%%', _yoast_wpseo_metadesc: 'Description' } });
+    const richHtml = '<div class="av-section"><img src="/x.jpg"><p>Texte avec une image et une mise en page.</p></div>';
+    const idB = put({ title: 'Page de Laurent', content: richHtml });
+    const idC = put({ title: 'Article programmé', status: 'future', date_gmt: '2027-01-15T09:00:00', content: bodyWords(750) });
+    store.saveArticles([]); // le tableau de bord vient d'être réinitialisé
+    const imp = await call('POST', '/api/articles/import');
+    assert.deepStrictEqual([imp.status, imp.json.added, imp.json.found], [200, 3, 3]);
+    const list = (await call('GET', '/api/articles')).json;
+    const a = list.find((x) => x.wpId === idA), b = list.find((x) => x.wpId === idB), c = list.find((x) => x.wpId === idC);
+    assert.deepStrictEqual([a.status, a.keyword, a.metaTitle, a.imported], ['brouillon_wp', 'alarme maison', 'Alarme maison : guide', false]);  // texte de l'outil : modifiable
+    assert.strictEqual(b.imported, true);                                                                                                  // image et mise en page : protégé
+    assert.deepStrictEqual([c.status, c.scheduledAt], ['programme', '2027-01-15T09:00:00.000Z']);
+    // une deuxième récupération n'ajoute rien (pas de doublon)
+    assert.deepStrictEqual([(await call('POST', '/api/articles/import')).json.added, (await call('GET', '/api/articles')).json.length], [0, 3]);
+    // WordPress change le statut : l'outil s'aligne
+    fake.wpPosts.get(idA).status = 'future'; fake.wpPosts.get(idA).date_gmt = '2027-02-01T09:00:00';
+    assert.strictEqual((await call('POST', '/api/articles/import')).json.updated, 1);
+    assert.strictEqual((await call('GET', `/api/articles/${a.id}`)).json.status, 'programme');
+    // article importé protégé : ni modification, ni régénération, ni correction par l'IA
+    assert.strictEqual((await call('PUT', `/api/articles/${b.id}`, { title: 'Nouveau titre' })).status, 409);
+    assert.strictEqual((await call('POST', `/api/articles/${b.id}/regenerate`, {})).status, 409);
+    assert.strictEqual((await call('POST', `/api/articles/${b.id}/ai-edit`, { instruction: 'Raccourcis le texte.' })).status, 409);
+    // ...mais on peut le programmer, et son texte sur WordPress n'est PAS réécrit (images conservées)
+    const future = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    const sc = await call('POST', `/api/articles/${b.id}/schedule`, { date: future, confirmOutOfRange: true, confirmIssues: true });
+    assert.strictEqual(sc.status, 200, JSON.stringify(sc.json));
+    assert.strictEqual(fake.wpPosts.get(idB).content, richHtml, 'le texte avec image n\'a pas été touché');
+    assert.strictEqual(fake.wpPosts.get(idB).status, 'future');
+    assert.strictEqual(fake.wpPosts.get(idB).title, 'Page de Laurent');
+  } finally { r.stop(); }
+});
+
+test('brouillon automatique : chaque article rédigé arrive sur WordPress ; relance des articles en échec', async () => {
+  const r = await setupReal(server);
+  const { call, fake, store } = r;
+  process.env.WRITE_COOLDOWN_MS = '0';
+  const orig = ai.generateArticle;
+  try {
+    const st = store.getSettings(); st.autoDraft = true; store.saveSettings(st);
+    const one = await call('POST', '/api/write/one', { keyword: 'alarme cave' });
+    assert.strictEqual(one.status, 200);
+    assert.strictEqual(one.json.article.status, 'brouillon_wp');
+    assert.strictEqual(fake.wpPosts.get(one.json.article.wpId).status, 'draft');
+    const n0 = fake.wpPosts.size;
+    // désactivé : rien ne part sur le site
+    assert.strictEqual((await call('PUT', '/api/settings', { autoDraft: false })).json.autoDraft, false);
+    const two = await call('POST', '/api/write/one', { keyword: 'alarme toit' });
+    assert.deepStrictEqual([two.json.article.status, fake.wpPosts.size], ['a_relire', n0]);
+    await call('PUT', '/api/settings', { autoDraft: true });
+    // lot dont un article échoue : les autres sont rédigés, l'échec est listé et relançable
+    let n = 0;
+    ai.generateArticle = async (topic, ...rest) => { n += 1; if (topic.keyword === 'alarme panne') throw new Error('Réponse illisible simulée.'); return orig(topic, ...rest); };
+    const future = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const items = ['alarme a', 'alarme panne', 'alarme c'].map((keyword) => ({ keyword, city: '', plannedDate: future }));
+    assert.strictEqual((await call('POST', '/api/write/batch', { items })).status, 202);
+    for (let i = 0; i < 60; i++) { if (!(await call('GET', '/api/write/status')).json.running) break; await new Promise((x) => setTimeout(x, 100)); }
+    const stt = (await call('GET', '/api/write/status')).json;
+    assert.deepStrictEqual([stt.total, stt.done, stt.errors.length, stt.failed], [3, 3, 1, [{ keyword: 'alarme panne', city: '', plannedDate: future }]]);
+    assert.strictEqual(n, 3);
+    const arts = (await call('GET', '/api/articles')).json;
+    assert.strictEqual(arts.filter((x) => x.keyword === 'alarme a' || x.keyword === 'alarme c').length, 2);
+    assert.ok(arts.filter((x) => x.keyword === 'alarme a' || x.keyword === 'alarme c').every((x) => x.status === 'brouillon_wp' && x.plannedDate === future));
+    // relance du seul article en échec
+    ai.generateArticle = orig;
+    assert.strictEqual((await call('POST', '/api/write/batch', { items: stt.failed })).status, 202);
+    for (let i = 0; i < 60; i++) { if (!(await call('GET', '/api/write/status')).json.running) break; await new Promise((x) => setTimeout(x, 100)); }
+    assert.deepStrictEqual([(await call('GET', '/api/write/status')).json.failed.length, (await call('GET', '/api/articles')).json.some((x) => x.keyword === 'alarme panne')], [0, true]);
+  } finally { ai.generateArticle = orig; delete process.env.WRITE_COOLDOWN_MS; r.stop(); }
+});

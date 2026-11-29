@@ -46,7 +46,7 @@ async function setupReal(server) {
   Object.assign(process.env, { SIMULATE: 'false', WP_BASE_URL: `http://127.0.0.1:${wpSrv.address().port}`, OPENROUTER_BASE_URL: `http://127.0.0.1:${orSrv.address().port}` });
   secrets.set('openrouterKey', 'cle-test-or-0000'); secrets.set('wpAppPassword', 'abcd efgh');
   const st = store.getSettings();
-  Object.assign(st, { wpUser: 'laurent', aiModel: 'test/modele', topics: [] });
+  Object.assign(st, { wpUser: 'laurent', aiModel: 'test/modele', topics: [], autoDraft: false });
   delete st.simulate;
   store.saveSettings(st);
   store.saveArticles([]);

@@ -296,6 +296,11 @@
     if (b.total && !b.running && !P.items) out.push(el('div', { class: 'card' }, el('h2', {}, `Terminé : ${b.total - b.errors.length} sur ${b.total} rédigés`),
       b.errors.length ? el('ul', { class: 'tasks' }, b.errors.map((e) => el('li', { class: 'warn' }, e))) : null,
       b.notes && b.notes.length ? el('ul', { class: 'tasks' }, b.notes.map((e) => el('li', {}, e))) : null,
+      b.failed && b.failed.length ? el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: safe(async () => {
+        const items = b.failed.map((f) => ({ keyword: f.keyword, city: f.city, plannedDate: f.plannedDate < todayParis() ? defaultStart() : f.plannedDate }));
+        await api('/write/batch', 'POST', { items });
+        S.batch = { running: true, done: 0, total: items.length, errors: [], notes: [], failed: [] }; render(); pollBatch();
+      }) }, icon('refresh'), `Relancer les ${b.failed.length} ${plural(b.failed.length, 'article en échec', 'articles en échec')}`)) : null,
       el('p', { class: 'muted' }, 'Les articles sont des brouillons ici, avec leur date prévue. Rien n\'est encore sur le site.'),
       el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: () => go('articles') }, 'Relire et programmer'))));
 
@@ -366,7 +371,12 @@
   function viewArticles() {
     const demoCount = S.articles.filter((a) => a.simulated).length;
     const m = mine();
-    const out = [head('Articles', 'Tout ce qui est rédigé : à relire, programmé ou publié.', el('button', { class: 'btn primary big', type: 'button', onclick: () => go('write') }, icon('spark'), 'Rédiger'))];
+    const importBtn = !demoOn() ? el('button', { class: 'btn', type: 'button', onclick: safe(async () => {
+      const r = await api('/articles/import', 'POST');
+      await refresh(); render();
+      toast(r.added || r.updated ? `${r.added} ${plural(r.added, 'article récupéré', 'articles récupérés')} depuis WordPress${r.updated ? `, ${r.updated} mis à jour` : ''}.` : `Rien de nouveau : ${r.found} ${plural(r.found, 'brouillon ou article programmé', 'brouillons ou articles programmés')} sur WordPress, déjà tous ici.`);
+    }) }, icon('refresh'), 'Récupérer mes brouillons WordPress') : null;
+    const out = [head('Articles', 'Tout ce qui est rédigé : à relire, programmé ou publié.', el('div', { class: 'row' }, importBtn, el('button', { class: 'btn primary big', type: 'button', onclick: () => go('write') }, icon('spark'), 'Rédiger')))];
 
     const waiting = m.filter((a) => ['a_relire', 'brouillon_wp'].includes(a.status));
     if (waiting.length) {
@@ -471,7 +481,8 @@
     const reload = async () => { S.seo = {}; await refresh(); render(); };
     const busy = S.regen === a.id;
     const regenBtn = () => el('button', { class: 'btn' + (!c.inRange ? ' primary' : ''), type: 'button', disabled: busy ? true : false, onclick: safe(() => regenerate(a)) }, icon('refresh'), busy ? 'Rédaction en cours...' : 'Régénérer');
-    const editBtn = el('button', { class: 'btn', type: 'button', onclick: () => go('edit', a.id) }, icon('file'), 'Modifier');
+    const locked = !!a.imported; // vient de WordPress avec des éléments que l'outil ne sait pas reproduire
+    const editBtn = locked ? null : el('button', { class: 'btn', type: 'button', onclick: () => go('edit', a.id) }, icon('file'), 'Modifier');
 
     // Programmer : une date, une heure (10 h par défaut), un bouton.
     const scheduleBlock = (label) => {
@@ -523,7 +534,8 @@
         }) }, 'Remettre en brouillon')) : null);
     }
     if (a.status !== 'publie') {
-      add(actions, el('div', { class: 'actions' }, editBtn, regenBtn()));
+      if (locked) add(actions, el('div', { class: 'alert' }, 'Cet article vient de WordPress et contient des éléments (images, mises en page) que l\'outil ne sait pas reproduire : modifiez-le directement dans WordPress. Ici, vous pouvez le programmer, le publier ou le remettre en brouillon.'));
+      else add(actions, el('div', { class: 'actions' }, editBtn, regenBtn()));
       if (a.simulated || !mismatch) add(actions, el('div', { class: 'actions' }, el('button', { class: 'btn danger', type: 'button', onclick: safe(async () => {
         if (!confirm(a.status === 'a_relire' ? 'Supprimer cet article ?' : 'Supprimer cet article, aussi sur votre site ?')) return;
         await api('/articles/' + a.id, 'DELETE'); toast('Article supprimé.'); await refresh(); go('articles');
@@ -549,7 +561,7 @@
 
     // Correction par l'IA : on dit quoi changer, l'IA s'en charge, l'ancien texte reste dans l'historique
     let aiCard = null;
-    if (a.status !== 'publie' && !mismatch) {
+    if (a.status !== 'publie' && !mismatch && !locked) {
       S.aiRes = S.aiRes || {};
       const instr = el('textarea', { id: 'ai-instr', rows: 4, maxlength: 2000, placeholder: 'Exemples : « Raccourcis l\'introduction. » · « Dans la section sur les capteurs, explique la différence entre un détecteur d\'ouverture et un détecteur de mouvement. » · « Remplace la dernière phrase par une invitation à appeler. »', 'aria-label': 'Ce qu\'il faut changer' });
       instr.value = (S.aiDraft && S.aiDraft[a.id]) || '';
@@ -987,7 +999,12 @@
       el('label', { for: 'brand' }, 'Nom commercial'), brand, el('label', { for: 'zone' }, 'Zone desservie'), zone,
       el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: safe(async () => { await saveSettings({ brandName: brand.value, zone: zone.value }, 'Informations enregistrées.'); }) }, 'Enregistrer')));
 
-    return [promptCard, modelCard, editCard, topicsCard, companyCard];
+    const adr = el('input', { type: 'checkbox', id: 'autodraft', role: 'switch' }); adr.checked = s.autoDraft !== false;
+    adr.addEventListener('change', safe(async () => { await saveSettings({ autoDraft: adr.checked }, adr.checked ? 'Brouillon automatique activé.' : 'Brouillon automatique désactivé.'); render(); }));
+    const safeCard = el('div', { class: 'card' }, el('h2', {}, 'Ne jamais perdre un article'),
+      el('div', { class: 'switch-row' }, el('div', {}, el('b', {}, 'Mettre chaque article rédigé en brouillon sur WordPress, tout de suite'), el('p', { class: 'muted small' }, 'Le brouillon est invisible du public. Si le tableau de bord est réinitialisé (hébergement gratuit), vos articles restent sur WordPress et sont retrouvés automatiquement. Recommandé.')),
+        el('label', { class: 'switch', for: 'autodraft', 'aria-label': 'Brouillon automatique' }, adr, el('span'))));
+    return [promptCard, modelCard, editCard, safeCard, topicsCard, companyCard];
   }
 
   // Extrait de code à installer une fois dans WordPress pour que Yoast reçoive mot-clé, titre SEO et description.
@@ -1143,6 +1160,10 @@
     $('login').classList.add('hidden');
     $('app').classList.remove('hidden');
     await refresh();
+    // Après une réinitialisation du serveur, la liste est vide : on retrouve les brouillons et articles programmés présents sur WordPress.
+    if (S.status && !S.status.simulate && S.status.wordpress && !S.articles.some((x) => !x.simulated)) {
+      try { const r = await api('/articles/import', 'POST'); if (r.added) { await refresh(); toast(`${r.added} ${plural(r.added, 'article retrouvé', 'articles retrouvés')} sur WordPress.`); } } catch { /* WordPress injoignable : on réessaiera avec le bouton */ }
+    }
     go('home');
     api('/write/status').then((b) => { if (b.running) { S.batch = b; pollBatch(); } }).catch(() => {});
   }

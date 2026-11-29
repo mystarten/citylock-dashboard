@@ -154,6 +154,19 @@ Sur la fiche d'un article (pas encore publié), la carte **Corriger avec l'IA** 
 - **Remettre en brouillon** : sur un article publié, le bouton (après confirmation) repasse l'article en brouillon sur WordPress. Il n'est plus visible du public, et tu peux le republier. Le journal garde la trace.
 - **Limite connue** : le bilan est lu dans la liste des articles de l'outil. Sur Render gratuit, cette liste est effacée au redémarrage (voir « Hébergement »).
 
+### Hébergement gratuit : ce qui survit à une réinitialisation
+
+Render gratuit met le serveur en veille après 15 minutes sans visite, et **efface le dossier de données à chaque redémarrage ou redéploiement**.
+- **Articles programmés** : ils sont enregistrés sur WordPress (statut « programmé »). **C'est WordPress qui les publie à l'heure**, serveur Render endormi ou non. Seule condition : WordPress doit déclencher ses tâches planifiées (WP-Cron), ce qui se fait à chaque visite du site ; sur un site très peu visité, la publication peut avoir quelques minutes de retard.
+- **Brouillons automatiques** (Réglages, Rédaction, « Ne jamais perdre un article », activé par défaut) : chaque article rédigé est aussitôt mis en brouillon sur WordPress (invisible du public). Si le tableau de bord est réinitialisé, rien n'est perdu.
+- **Récupération** : à la connexion, si la liste est vide, l'outil retrouve seul les brouillons et articles programmés de WordPress ; le bouton **« Récupérer mes brouillons WordPress »** (page Articles) le refait à la demande, sans doublon, et aligne les statuts.
+- **Articles importés** : un article dont le texte contient des images ou des mises en page que l'outil ne sait pas reproduire est marqué « vient de WordPress » : on peut le programmer, le publier ou le remettre en brouillon, mais pas le modifier ni le régénérer d'ici, et l'outil **ne réécrit jamais son texte** sur le site.
+- **Perdus à la réinitialisation** : les sujets enregistrés, les réglages (prompt personnalisé, modèle choisi, longueurs) et l'historique des versions. Les clés fournies dans Render (Environment) ne sont pas perdues. Pour tout conserver : disque persistant Render (payant).
+
+### Lecture du JSON de l'IA
+
+Les défauts courants (retours à la ligne dans un texte, virgule en trop, texte autour du JSON) sont réparés. Si la réponse reste illisible et n'a pas été coupée, **une seule relance** est faite en redonnant sa réponse au modèle. Une réponse coupée n'est jamais relancée. Dans un lot, un article en échec est listé avec sa raison et un bouton **« Relancer »** le refait seul.
+
 ### Délai d'attente
 
 Un article peut prendre 1 à 3 minutes avec un modèle qui réfléchit. Le délai d'attente est donc de **5 minutes** (il était de 90 secondes, ce qui provoquait « The operation was aborted due to timeout »). Si OpenRouter dépasse quand même le délai, le message dit « Relancez le sujet » : le sujet est listé avec son erreur, les autres continuent. Ce n'est pas réessayé automatiquement.
