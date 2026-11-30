@@ -255,7 +255,7 @@
     const W = S.one || (S.one = { kw: '', city: '', busy: false, err: '', sent: null });
     const kw = el('input', { type: 'text', id: 'one-kw', maxlength: 100, placeholder: 'Par exemple : alarme sans fil pour appartement', 'aria-label': 'Mot-clé de l\'article', autocomplete: 'off' });
     const city = el('input', { type: 'text', id: 'one-city', maxlength: 60, list: 'places-list', placeholder: 'Choisissez dans la liste, ou laissez vide', 'aria-label': 'Ville (facultatif)', autocomplete: 'off' });
-    const placesDl = el('datalist', { id: 'places-list' }, (S.places || []).map((x) => el('option', { value: x.name }, x.dept)));
+    const placesDl = el('datalist', { id: 'places-list' }, (S.places || []).map((x) => el('option', { value: x.name }, x.name)));
     if (!S.places) api('/places').then((r) => { S.places = r.places; if (S.view === 'write') render(); }).catch(() => {});
     const brief = el('textarea', { id: 'one-brief', rows: 4, maxlength: 1000, placeholder: 'Facultatif. Exemples : « Explique comment résilier un contrat de télésurveillance classique. » · « Parle des voisins et des alarmes sans fil. » · « Termine par un rappel de l\'offre sans abonnement. »', 'aria-label': 'Consignes pour cet article (facultatif)' });
     brief.value = W.brief || '';
