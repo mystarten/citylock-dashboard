@@ -254,10 +254,12 @@
     const W = S.one || (S.one = { kw: '', city: '', busy: false, err: '', sent: null });
     const kw = el('input', { type: 'text', id: 'one-kw', maxlength: 100, placeholder: 'Par exemple : alarme sans fil pour appartement', 'aria-label': 'Mot-clé de l\'article', autocomplete: 'off' });
     const city = el('input', { type: 'text', id: 'one-city', maxlength: 60, placeholder: 'Laissez vide pour ne cibler aucune ville', 'aria-label': 'Ville (facultatif)', autocomplete: 'off' });
+    const brief = el('textarea', { id: 'one-brief', rows: 4, maxlength: 1000, placeholder: 'Facultatif. Exemples : « Explique comment résilier un contrat de télésurveillance classique. » · « Parle des voisins et des alarmes sans fil. » · « Termine par un rappel de l\'offre sans abonnement. »', 'aria-label': 'Consignes pour cet article (facultatif)' });
+    brief.value = W.brief || '';
     kw.value = W.kw; city.value = W.city;
-    const sync = () => { W.kw = kw.value; W.city = city.value; };
-    [kw, city].forEach((n) => n.addEventListener('input', sync));
-    const body = () => ({ keyword: kw.value, city: city.value });
+    const sync = () => { W.kw = kw.value; W.city = city.value; W.brief = brief.value; };
+    [kw, city, brief].forEach((n) => n.addEventListener('input', sync));
+    const body = () => ({ keyword: kw.value, city: city.value, instructions: brief.value.trim() });
 
     const run = el('button', { class: 'btn primary big', type: 'button', disabled: W.busy ? true : false, onclick: safe(async () => {
       sync();
@@ -265,7 +267,7 @@
       W.busy = true; W.err = ''; render();
       try {
         const r = await api('/write/one', 'POST', body());
-        W.busy = false; W.kw = ''; W.city = ''; await refresh();
+        W.busy = false; W.kw = ''; W.city = ''; W.brief = ''; await refresh();
         toast(r.draftError ? 'Article rédigé, mais pas encore mis en brouillon sur WordPress : ' + r.draftError : 'Article rédigé. Relisez-le, corrigez-le directement dans le texte si besoin, puis programmez-le.', !!r.draftError);
         go('article', r.article.id); return;
       } catch (e) { W.err = e.message; }
@@ -277,6 +279,8 @@
       el('p', { class: 'muted' }, 'Tapez le mot-clé de l\'article. La ville est facultative : sans ville, l\'article ne cible aucun lieu. L\'article arrive dans « Articles » : vous le relisez, le corrigez directement dans le texte, puis vous le programmez ou le publiez.'),
       el('label', { for: 'one-kw' }, 'Mot-clé de l\'article'), kw,
       el('label', { for: 'one-city' }, 'Ville (facultatif)'), city,
+      el('label', { for: 'one-brief' }, 'Consignes pour cet article (facultatif)'), brief,
+      el('p', { class: 'muted small hint' }, 'Ajoutez ce que vous voulez dire à l\'IA pour cet article seulement : un angle, un point à aborder, une question à traiter. Elle les suit en plus du prompt, sans jamais changer le format, le SEO ni les lieux.'),
       el('div', { class: 'row btn-row' }, run, seeBtn),
       el('p', { class: 'muted small' }, demoOn() ? 'Mode démonstration : texte de test, aucun appel réel.' : 'Un article coûte un appel à l\'IA (quelques centimes). Cela peut prendre jusqu\'à quelques minutes.'));
     if (W.err) add(card, el('div', { class: 'alert mt' }, W.err));

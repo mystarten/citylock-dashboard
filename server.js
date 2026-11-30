@@ -386,7 +386,13 @@ function resolveTopic(b, s) {
   }
   const keyword = clean(b.keyword, 100);
   if (!keyword) throw fail(400, 'Choisissez un sujet de la liste ou saisissez un mot-clé.');
-  return { id: null, keyword, city: clean(b.city, 60) };
+  return { id: null, keyword, city: clean(b.city, 60), instructions: briefing(b.instructions) };
+}
+
+// Consignes facultatives de l'utilisateur pour UN article (complément du prompt). Texte brut, longueur limitée.
+function briefing(v) {
+  if (typeof v !== 'string') return '';
+  return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/g, '').replace(/\s+\n/g, '\n').trim().slice(0, 1000);
 }
 
 // Brouillon automatique : chaque article rédigé est aussitôt mis en brouillon sur WordPress (invisible du public), pour ne jamais être
@@ -403,7 +409,7 @@ app.post('/api/write/one', wrap(async (req, res) => {
   assertWriteReady(s);
   takeWriteSlot(1);
   const art = await ai.generateArticle(topic, s, lastAuditPages());
-  const rec = makeRecord(topic, art);
+  const rec = makeRecord(topic, art, topic.instructions ? { briefing: topic.instructions } : {});
   store.saveArticles([...store.getArticles(), rec]);
   const draftErr = await autoDraftIfWanted(rec, s);
   res.json({ article: articleView(rec), ...(draftErr ? { draftError: draftErr } : {}) });
@@ -607,7 +613,7 @@ app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
     if (!ai.effectiveModel(s)) throw fail(400, 'Aucun modèle OpenRouter choisi. Indiquez-en un dans Réglages, Rédaction.');
   }
   takeWriteSlot(1);
-  const art = await ai.generateArticle({ keyword: a.keyword, city: a.city }, s, lastAuditPages());
+  const art = await ai.generateArticle({ keyword: a.keyword, city: a.city, instructions: a.briefing || '' }, s, lastAuditPages());
   a.modelUsed = art.modelUsed;
   a.internalLinkSuggestions = art.internalLinkSuggestions;
   a.focusKeyphrase = art.focusKeyphrase || a.keyword; a.imageAlt = art.imageAlt;

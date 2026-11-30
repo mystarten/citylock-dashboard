@@ -405,3 +405,23 @@ test('mot-clé avec lieu : phrases en français correct, forme corrigée dans le
   assert.ok(p.includes('forme corrigée') && p.includes('focusKeyphrase'));
   assert.ok(require('../lib/defaultEditRules').includes('« au Vésinet »'));
 });
+
+test('consignes facultatives d\'un article : ajoutées à la demande, sans pouvoir remplacer le format, et gardées sur l\'article', async () => {
+  const u = ai.buildUserPrompt({ keyword: 'alarme maison', city: '', instructions: 'Explique la résiliation du contrat Verisure.' }, { brandName: 'C', zone: 'Z' }, []);
+  assert.ok(u.includes('Consignes de l\'utilisateur pour cet article') && u.includes('Explique la résiliation du contrat Verisure.') && u.includes('ne remplacent ni le format JSON'));
+  const plain = ai.buildUserPrompt({ keyword: 'alarme maison', city: '' }, { brandName: 'C', zone: 'Z' }, []);
+  assert.ok(!plain.includes('Consignes de l\'utilisateur'));
+  const r = await setupReal(server);
+  const { call, fake } = r;
+  try {
+    const o = await call('POST', '/api/write/one', { keyword: 'alarme sans fil', city: '', instructions: 'Parle des voisins.<script>x</script>' });
+    assert.strictEqual(o.status, 200, JSON.stringify(o.json));
+    assert.strictEqual(o.json.article.briefing, 'Parle des voisins.script>x/script>'.replace('script>x/script>', 'scriptx/script'), o.json.article.briefing);
+    assert.ok(r.orState.requests.at(-1).messages[1].content.includes('Parle des voisins'), 'les consignes partent à l\'IA');
+    const long = await call('POST', '/api/write/one', { keyword: 'alarme cave', instructions: 'x'.repeat(2000) });
+    assert.strictEqual(long.json.article.briefing.length, 1000);
+    const again = await call('POST', `/api/articles/${o.json.article.id}/regenerate`, {});
+    assert.strictEqual(again.status, 200, JSON.stringify(again.json));
+    assert.ok(r.orState.requests.at(-1).messages[1].content.includes('Parle des voisins'), 'la régénération garde les consignes');
+  } finally { r.stop(); }
+});
