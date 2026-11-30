@@ -349,7 +349,7 @@ test('ville facultative : sans ville aucun lieu n\'est envoyé ; avec ville, seu
   assert.ok(!none.includes('Zone desservie') && !none.includes('Chatou, Yvelines'), 'la zone desservie ne part pas sans ville');
   assert.ok(none.includes('Ville ciblée : aucune') && none.includes('N\'écris aucun nom de ville'));
   const withCity = ai.buildUserPrompt({ keyword: 'alarme maison', city: 'Sartrouville' }, { brandName: 'CITYLOCK', zone: 'Chatou, Yvelines' }, []);
-  assert.ok(withCity.includes('Ville ciblée : Sartrouville') && withCity.includes('seule ville à citer') && withCity.includes('Zone desservie : Chatou, Yvelines'));
+  assert.ok(withCity.includes('Ville ciblée : Sartrouville') && withCity.includes('Zone desservie : Chatou, Yvelines'));
   const p = require('../lib/defaultRules');
   assert.ok(p.includes('UNIQUEMENT s\'il figure dans la demande') && p.includes('Ville ciblée : aucune') && p.includes('Pas de tableau par défaut') && p.includes('au moins 2 options') && p.includes('3 critères'));
   assert.ok(p.includes('Apporte de la valeur') && p.length < ai.MAX_RULES_LENGTH);
@@ -423,5 +423,36 @@ test('consignes facultatives d\'un article : ajoutées à la demande, sans pouvo
     const again = await call('POST', `/api/articles/${o.json.article.id}/regenerate`, {});
     assert.strictEqual(again.status, 200, JSON.stringify(again.json));
     assert.ok(r.orState.requests.at(-1).messages[1].content.includes('Parle des voisins'), 'la régénération garde les consignes');
+  } finally { r.stop(); }
+});
+
+test('villes de la zone : formule française correcte dans la demande, jamais « le Vésinet » ; ville normalisée à l\'enregistrement', async () => {
+  const places = require('../lib/places');
+  assert.deepStrictEqual([places.PLACES.length, places.locative('le vesinet'), places.locative('Chatou'), places.locative('La Celle-Saint-Cloud'), places.locative("L'Étang-la-Ville"), places.locative('Yvelines'), places.locative('Paris 7e arrondissement')],
+    [49, 'au Vésinet', 'à Chatou', 'à La Celle-Saint-Cloud', "à L'Étang-la-Ville", 'dans les Yvelines', 'à Paris, dans le 7e arrondissement']);
+  const u = ai.buildUserPrompt({ keyword: 'alarme sans abonnement', city: 'Le Vésinet' }, { brandName: 'C', zone: 'Chatou, Yvelines' }, []);
+  assert.ok(u.includes('« au Vésinet »') && u.includes('N\'écris jamais le nom brut'), u);
+  const r = await setupReal(server);
+  try {
+    const o = await r.call('POST', '/api/write/one', { keyword: 'alarme sans abonnement', city: 'le vesinet' });
+    assert.strictEqual(o.json.article.city, 'Le Vésinet');
+    assert.ok(r.orState.requests.at(-1).messages[1].content.includes('« au Vésinet »'));
+    const pl = (await r.call('GET', '/api/places')).json;
+    assert.strictEqual(pl.places.length, 49);
+  } finally { r.stop(); }
+});
+
+test('sauvegarde des réglages : export sans clés, restauration validée', async () => {
+  const r = await setupReal(server);
+  try {
+    const ex = await r.call('GET', '/api/settings/export');
+    assert.strictEqual(ex.status, 200);
+    assert.ok(ex.json.settings.systemPrompt.length > 80 && !JSON.stringify(ex.json).includes('abcd efgh') && !JSON.stringify(ex.json).includes('cle-test'), 'aucune clé dans la sauvegarde');
+    const mine = 'Mon prompt personnalisé sauvegardé, qui parle en JSON avec title et htmlContent. '.repeat(2);
+    const back = await r.call('POST', '/api/settings/import', { app: 'citylock-reglages', version: 1, settings: { ...ex.json.settings, systemPrompt: mine, minWords: 800, maxWords: 900, topics: [{ keyword: 'alarme cave', city: 'chatou' }] } });
+    assert.strictEqual(back.status, 200, JSON.stringify(back.json));
+    assert.deepStrictEqual([back.json.systemPrompt, back.json.minWords, back.json.topics.length, back.json.topics[0].city], [mine.trim(), 800, 1, 'Chatou']);
+    assert.strictEqual((await r.call('POST', '/api/settings/import', { app: 'autre' })).status, 400);
+    assert.strictEqual((await r.call('POST', '/api/settings/import', { app: 'citylock-reglages', settings: { systemPrompt: 'trop court' } })).status, 400);
   } finally { r.stop(); }
 });

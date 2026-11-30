@@ -17,6 +17,7 @@ const arts = require('./lib/articles');
 const dates = require('./lib/dates');
 const journal = require('./lib/journal');
 const seoCheck = require('./lib/seoCheck');
+const places = require('./lib/places');
 
 // --- Configuration obligatoire ---
 if (!process.env.DASHBOARD_USER || !process.env.DASHBOARD_PASSWORD || !process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 16) {
@@ -172,6 +173,35 @@ app.put('/api/secrets', wrap((req, res) => {
   res.json(publicSettings());
 }));
 
+// Sauvegarde des réglages en un fichier (prompts, longueurs, sujets, entreprise). Jamais les clés ni les identifiants.
+const EXPORTABLE = ['systemPrompt', 'editPrompt', 'minWords', 'maxWords', 'zone', 'brandName', 'autoDraft', 'topics'];
+app.get('/api/settings/export', (req, res) => {
+  const s = store.getSettings();
+  const data = { app: 'citylock-reglages', version: 1, exportedAt: new Date().toISOString(), settings: Object.fromEntries(EXPORTABLE.map((k) => [k, s[k]])) };
+  res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="reglages-citylock.json"' });
+  res.send(JSON.stringify(data, null, 2));
+});
+// Restauration d'une sauvegarde : seuls les champs connus sont lus, chacun validé comme dans les réglages.
+app.post('/api/settings/import', express.json({ limit: '2mb' }), wrap((req, res) => {
+  const b = req.body || {};
+  if (b.app !== 'citylock-reglages' || !b.settings || typeof b.settings !== 'object') throw fail(400, 'Ce fichier n\'est pas une sauvegarde des réglages CityLock.');
+  const src = b.settings;
+  const s = store.getSettings();
+  if (typeof src.systemPrompt === 'string') {
+    const p = src.systemPrompt.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+    if (p.length < 80 || p.length > ai.MAX_RULES_LENGTH) throw fail(400, 'Le prompt de la sauvegarde n\'a pas une longueur valide.');
+    s.systemPrompt = p;
+  }
+  if (typeof src.editPrompt === 'string' && src.editPrompt.trim().length >= 80) s.editPrompt = src.editPrompt.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, ai.MAX_RULES_LENGTH);
+  if (Number.isInteger(src.minWords) && Number.isInteger(src.maxWords) && src.minWords >= 50 && src.maxWords <= 3000 && src.minWords <= src.maxWords) { s.minWords = src.minWords; s.maxWords = src.maxWords; }
+  if (typeof src.zone === 'string' && src.zone.trim()) s.zone = clean(src.zone, 80);
+  if (typeof src.brandName === 'string' && src.brandName.trim()) s.brandName = clean(src.brandName, 60);
+  if (typeof src.autoDraft === 'boolean') s.autoDraft = src.autoDraft;
+  if (Array.isArray(src.topics)) s.topics = src.topics.slice(0, 50).filter((t) => t && typeof t.keyword === 'string' && t.keyword.trim()).map((t) => ({ id: crypto.randomUUID(), keyword: clean(t.keyword, 100), city: places.canonicalCity(t.city) }));
+  store.saveSettings(s);
+  res.json(publicSettings(s));
+}));
+
 app.get('/api/ai/defaults', (req, res) => {
   const set = store.getSettings();
   res.json({ systemPrompt: ai.DEFAULT_RULES, maxLength: ai.MAX_RULES_LENGTH, minWords: rules.MIN_WORDS, maxWords: rules.MAX_WORDS, envModel: process.env.OPENROUTER_MODEL || '', activeModel: ai.effectiveModel(set), previousModel: set.aiModelPrevious || '', editPrompt: ai.DEFAULT_EDIT_RULES, activeEditModel: ai.editModelOf(set) });
@@ -299,6 +329,8 @@ async function syncScheduled() {
   }
 }
 
+app.get('/api/places', (req, res) => res.json({ places: places.PLACES, departments: places.DEPARTMENTS.map(([name, phrase]) => ({ name, phrase })) }));
+
 app.get('/api/month', wrap((req, res) => {
   // Bilan du mois en cours (heure de Paris) : publiés, programmés, à relire, et les 5 prochaines publications.
   const month = dates.todayParis().slice(0, 7);
@@ -386,7 +418,7 @@ function resolveTopic(b, s) {
   }
   const keyword = clean(b.keyword, 100);
   if (!keyword) throw fail(400, 'Choisissez un sujet de la liste ou saisissez un mot-clé.');
-  return { id: null, keyword, city: clean(b.city, 60), instructions: briefing(b.instructions) };
+  return { id: null, keyword, city: places.canonicalCity(b.city), instructions: briefing(b.instructions) };
 }
 
 // Consignes facultatives de l'utilisateur pour UN article (complément du prompt). Texte brut, longueur limitée.

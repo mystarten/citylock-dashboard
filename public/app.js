@@ -238,7 +238,7 @@
   const step = (n, t, d) => el('div', { class: 'step' }, el('div', { class: 'num' }, n), el('div', {}, el('h3', {}, t), el('p', { class: 'muted small' }, d)));
 
   // ---------- Rédiger : deux modes ----------
-  const topicLabel = (t) => t.keyword + (t.city ? ' à ' + t.city : '');
+  const topicLabel = (t) => t.keyword + (t.city ? ' · ' + t.city : '');
 
   function viewWrite() {
     const s = S.settings;
@@ -253,7 +253,9 @@
   function writeOne() {
     const W = S.one || (S.one = { kw: '', city: '', busy: false, err: '', sent: null });
     const kw = el('input', { type: 'text', id: 'one-kw', maxlength: 100, placeholder: 'Par exemple : alarme sans fil pour appartement', 'aria-label': 'Mot-clé de l\'article', autocomplete: 'off' });
-    const city = el('input', { type: 'text', id: 'one-city', maxlength: 60, placeholder: 'Laissez vide pour ne cibler aucune ville', 'aria-label': 'Ville (facultatif)', autocomplete: 'off' });
+    const city = el('input', { type: 'text', id: 'one-city', maxlength: 60, list: 'places-list', placeholder: 'Choisissez dans la liste, ou laissez vide', 'aria-label': 'Ville (facultatif)', autocomplete: 'off' });
+    const placesDl = el('datalist', { id: 'places-list' }, (S.places || []).map((x) => el('option', { value: x.name }, x.dept)));
+    if (!S.places) api('/places').then((r) => { S.places = r.places; if (S.view === 'write') render(); }).catch(() => {});
     const brief = el('textarea', { id: 'one-brief', rows: 4, maxlength: 1000, placeholder: 'Facultatif. Exemples : « Explique comment résilier un contrat de télésurveillance classique. » · « Parle des voisins et des alarmes sans fil. » · « Termine par un rappel de l\'offre sans abonnement. »', 'aria-label': 'Consignes pour cet article (facultatif)' });
     brief.value = W.brief || '';
     kw.value = W.kw; city.value = W.city;
@@ -278,7 +280,8 @@
     const card = el('div', { class: 'card' }, el('h2', {}, 'Un seul article'),
       el('p', { class: 'muted' }, 'Tapez le mot-clé de l\'article. La ville est facultative : sans ville, l\'article ne cible aucun lieu. L\'article arrive dans « Articles » : vous le relisez, le corrigez directement dans le texte, puis vous le programmez ou le publiez.'),
       el('label', { for: 'one-kw' }, 'Mot-clé de l\'article'), kw,
-      el('label', { for: 'one-city' }, 'Ville (facultatif)'), city,
+      el('label', { for: 'one-city' }, 'Ville (facultatif)'), city, placesDl,
+      el('p', { class: 'muted small hint' }, 'Zone Citylock : 49 communes (Yvelines, Hauts-de-Seine, Val-d\'Oise, Paris 7e, 8e, 16e, 17e). Une ville hors de la liste est acceptée, mais l\'article ne la citera que comme vous l\'avez écrite.'),
       el('label', { for: 'one-brief' }, 'Consignes pour cet article (facultatif)'), brief,
       el('p', { class: 'muted small hint' }, 'Ajoutez ce que vous voulez dire à l\'IA pour cet article seulement : un angle, un point à aborder, une question à traiter. Elle les suit en plus du prompt, sans jamais changer le format, le SEO ni les lieux.'),
       el('div', { class: 'row btn-row' }, run, seeBtn),
@@ -1174,7 +1177,7 @@
     const city = el('input', { type: 'text', maxlength: 60, placeholder: 'Ville (facultatif)', 'aria-label': 'Ville' });
     const topics = el('div', { class: 'chips' });
     if (!s.topics.length) topics.append(el('p', { class: 'muted' }, 'Aucun sujet pour l\'instant.'));
-    s.topics.forEach((tp) => topics.append(el('div', { class: 'chip' }, el('div', { class: 'grow' }, el('b', {}, tp.keyword), tp.city ? ' à ' + tp.city : ''),
+    s.topics.forEach((tp) => topics.append(el('div', { class: 'chip' }, el('div', { class: 'grow' }, el('b', {}, tp.keyword), tp.city ? ' · ' + tp.city : ''),
       el('button', { type: 'button', 'aria-label': 'Supprimer ce sujet', onclick: safe(async () => { S.settings = await api('/topics/' + tp.id, 'DELETE'); render(); }) }, icon('trash')))));
     const topicsCard = el('div', { class: 'card' }, el('h2', {}, 'Sujets d\'articles'), el('p', { class: 'muted' }, 'Une liste de mots-clés (avec une ville si utile). Le mode « Plusieurs articles » les prend dans l\'ordre. Vous pouvez aussi taper un sujet à la volée dans « Rédiger ».'),
       el('form', { class: 'row', onsubmit: safe(async (e) => { e.preventDefault(); S.settings = await api('/topics', 'POST', { keyword: kw.value, city: city.value }); render(); }) }, kw, city, el('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Ajouter')),
@@ -1187,12 +1190,28 @@
       el('label', { for: 'brand' }, 'Nom commercial'), brand, el('label', { for: 'zone' }, 'Zone desservie'), zone,
       el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: safe(async () => { await saveSettings({ brandName: brand.value, zone: zone.value }, 'Informations enregistrées.'); }) }, 'Enregistrer')));
 
-    const adr = el('input', { type: 'checkbox', id: 'autodraft', role: 'switch' }); adr.checked = s.autoDraft !== false;
+    const backup = el('div', { class: 'card' }, el('h2', {}, 'Sauvegarde de mes réglages'),
+      el('p', { class: 'muted' }, 'Le prompt, les longueurs, les sujets et le nom de l\'entreprise sont enregistrés sur le serveur. Sur l\'hébergement gratuit, ils peuvent disparaître lors d\'un redémarrage. Téléchargez une sauvegarde de temps en temps : vous la restaurez en un clic.'),
+      el('div', { class: 'row btn-row' },
+        el('button', { class: 'btn primary', type: 'button', onclick: safe(async () => {
+          const r = await fetch('/api/settings/export', { credentials: 'same-origin' });
+          if (!r.ok) throw new Error('Sauvegarde impossible pour le moment.');
+          const url = URL.createObjectURL(await r.blob()); const a2 = el('a', { href: url, download: 'reglages-citylock.json' }); document.body.append(a2); a2.click(); a2.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+          toast('Sauvegarde téléchargée.');
+        }) }, icon('file'), 'Télécharger une sauvegarde'),
+        el('label', { class: 'btn', for: 'restore-file' }, 'Restaurer une sauvegarde', el('input', { type: 'file', id: 'restore-file', accept: 'application/json,.json', class: 'hidden', onchange: safe(async (e) => {
+          const f = e.target.files && e.target.files[0]; if (!f) return;
+          if (!confirm('Restaurer cette sauvegarde ? Le prompt, les longueurs, les sujets et le nom de l\'entreprise seront remplacés.')) { e.target.value = ''; return; }
+          const data = JSON.parse(await f.text());
+          S.settings = await api('/settings/import', 'POST', data);
+          toast('Réglages restaurés.'); render();
+        }) }))));
+  const adr = el('input', { type: 'checkbox', id: 'autodraft', role: 'switch' }); adr.checked = s.autoDraft !== false;
     adr.addEventListener('change', safe(async () => { await saveSettings({ autoDraft: adr.checked }, adr.checked ? 'Brouillon automatique activé.' : 'Brouillon automatique désactivé.'); render(); }));
     const safeCard = el('div', { class: 'card' }, el('h2', {}, 'Ne jamais perdre un article'),
       el('div', { class: 'switch-row' }, el('div', {}, el('b', {}, 'Mettre chaque article rédigé en brouillon sur WordPress, tout de suite'), el('p', { class: 'muted small' }, 'Le brouillon est invisible du public. Si le tableau de bord est réinitialisé (hébergement gratuit), vos articles restent sur WordPress et sont retrouvés automatiquement. Recommandé.')),
         el('label', { class: 'switch', for: 'autodraft', 'aria-label': 'Brouillon automatique' }, adr, el('span'))));
-    return [promptCard, modelCard, editCard, safeCard, topicsCard, companyCard];
+    return [promptCard, modelCard, editCard, safeCard, backup, topicsCard, companyCard];
   }
 
   // Extrait de code à installer une fois dans WordPress pour que Yoast reçoive mot-clé, titre SEO et description.

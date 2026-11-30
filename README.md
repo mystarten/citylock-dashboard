@@ -189,6 +189,16 @@ Render gratuit met le serveur en veille après 15 minutes sans visite, et **effa
 
 Les défauts courants (retours à la ligne dans un texte, virgule en trop, texte autour du JSON) sont réparés. Si la réponse reste illisible et n'a pas été coupée, **une seule relance** est faite en redonnant sa réponse au modèle. Une réponse coupée n'est jamais relancée. Dans un lot, un article en échec est listé avec sa raison et un bouton **« Relancer »** le refait seul.
 
+### Villes de la zone
+
+Les 49 communes de la zone (Yvelines, Hauts-de-Seine, Val-d'Oise, Paris 7e, 8e, 16e, 17e) sont proposées dans une liste. Une ville choisie ou tapée est normalisée (« le vesinet » devient « Le Vésinet ») et chaque lieu a sa formule française : **au Vésinet, à Chatou, à La Celle-Saint-Cloud, dans les Yvelines, à Paris, dans le 7e arrondissement**. La demande à l'IA donne cette formule toute faite et interdit le nom brut après une préposition. Les étiquettes des sujets disent « alarme sans abonnement · Le Vésinet » au lieu de « à le Vésinet ». Une ville hors de la liste reste acceptée, mais sans formule garantie.
+
+### Sauvegarde des réglages
+
+Réglages, Rédaction, carte « Sauvegarde de mes réglages » : **Télécharger une sauvegarde** enregistre un fichier JSON (prompt, prompt de correction, longueurs, nom de l'entreprise, zone, brouillon automatique, sujets). **Restaurer une sauvegarde** le relit et remplace ces réglages. Aucune clé ni identifiant n'est inclus. Le modèle n'est pas restauré : il doit être testé à nouveau.
+
+**Où sont enregistrés les réglages ?** Dans le dossier de données du serveur. Sur Render gratuit, ce dossier est effacé à chaque redémarrage ou redéploiement. La mise en veille seule ne devrait pas l'effacer, mais je ne l'ai pas vérifié sur Render. Dans tous les cas, le prompt personnalisé peut être perdu : téléchargez une sauvegarde après chaque modification importante. Sans sauvegarde, au démarrage vide, le prompt d'origine est réinstallé : **le code ne remplace jamais un prompt existant** (il ne réécrit le prompt d'origine que si le champ est vide). Solution durable : un disque persistant Render (payant).
+
 ### Délai d'attente
 
 Un article peut prendre 1 à 3 minutes avec un modèle qui réfléchit. Le délai d'attente est donc de **5 minutes** (il était de 90 secondes, ce qui provoquait « The operation was aborted due to timeout »). Si OpenRouter dépasse quand même le délai, le message dit « Relancez le sujet » : le sujet est listé avec son erreur, les autres continuent. Ce n'est pas réessayé automatiquement.
