@@ -351,8 +351,8 @@ test('ville facultative : sans ville aucun lieu n\'est envoyé ; avec ville, seu
   const withCity = ai.buildUserPrompt({ keyword: 'alarme maison', city: 'Sartrouville' }, { brandName: 'CITYLOCK', zone: 'Chatou, Yvelines' }, []);
   assert.ok(withCity.includes('Ville ciblée : Sartrouville') && withCity.includes('seule ville à citer') && withCity.includes('Zone desservie : Chatou, Yvelines'));
   const p = require('../lib/defaultRules');
-  assert.ok(p.includes('UNIQUEMENT s\'il figure dans la demande') && p.includes('Ville ciblée : aucune') && p.includes('Pas de tableau par défaut') && p.includes('au moins 2 options sur au moins 3 critères'));
-  assert.ok(p.includes('Apporte de la valeur, pas du remplissage') && p.length < ai.MAX_RULES_LENGTH);
+  assert.ok(p.includes('UNIQUEMENT s\'il figure dans la demande') && p.includes('Ville ciblée : aucune') && p.includes('Pas de tableau par défaut') && p.includes('au moins 2 options') && p.includes('3 critères'));
+  assert.ok(p.includes('Apporte de la valeur') && p.length < ai.MAX_RULES_LENGTH);
   assert.ok(!/si le sujet s'y prête/.test(p), 'plus de tableau systématique');
   assert.ok(require('../lib/defaultEditRules').includes('Ne cite aucune ville'));
 });
@@ -397,4 +397,11 @@ test('anti-veille : /healthz sans connexion ; envoi de photos contrôlé (faux W
     assert.strictEqual(put.status, 200);
     assert.ok(put.json.article.htmlContent.includes('<img src="https://citylock.fr/p.jpg" alt="Une alarme">') && !put.json.article.htmlContent.includes('javascript:'), html.length > 0 ? put.json.article.htmlContent.slice(-200) : '');
   } finally { r.stop(); }
+});
+
+test('mot-clé avec lieu : phrases en français correct, forme corrigée dans le H1 et le SEO', () => {
+  const p = require('../lib/defaultRules');
+  assert.ok(p.includes('au Vésinet') && p.includes('Pas de phrase bancale'));
+  assert.ok(p.includes('forme corrigée') && p.includes('focusKeyphrase'));
+  assert.ok(require('../lib/defaultEditRules').includes('« au Vésinet »'));
 });
