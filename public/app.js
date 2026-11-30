@@ -135,6 +135,7 @@
       if (!confirm('Vous avez des modifications non enregistrées dans cet article. Quitter sans les enregistrer ?')) return;
     }
     if (!(view === 'article' && articleId === (S.live && S.live.id))) S.live = null;
+    if (view === 'write' && S.one) S.one.sent = null; // jamais d'ancien aperçu sur un nouvel article
     S.view = view;
     S.articleId = articleId || null;
     if (view !== 'edit') S.edit = null;
@@ -259,7 +260,9 @@
     const brief = el('textarea', { id: 'one-brief', rows: 4, maxlength: 1000, placeholder: 'Facultatif. Exemples : « Explique comment résilier un contrat de télésurveillance classique. » · « Parle des voisins et des alarmes sans fil. » · « Termine par un rappel de l\'offre sans abonnement. »', 'aria-label': 'Consignes pour cet article (facultatif)' });
     brief.value = W.brief || '';
     kw.value = W.kw; city.value = W.city;
-    const sync = () => { W.kw = kw.value; W.city = city.value; W.brief = brief.value; };
+    let previewNode = null;
+    // L'aperçu « ce qui est envoyé à l'IA » ne vaut que pour ce qui était tapé au moment du clic : dès qu'on modifie un champ, il disparaît.
+    const sync = () => { W.kw = kw.value; W.city = city.value; W.brief = brief.value; if (W.sent) { W.sent = null; if (previewNode) { previewNode.remove(); previewNode = null; } } };
     [kw, city, brief].forEach((n) => n.addEventListener('input', sync));
     const body = () => ({ keyword: kw.value, city: city.value, instructions: brief.value.trim() });
 
@@ -269,7 +272,7 @@
       W.busy = true; W.err = ''; render();
       try {
         const r = await api('/write/one', 'POST', body());
-        W.busy = false; W.kw = ''; W.city = ''; W.brief = ''; await refresh();
+        W.busy = false; W.kw = ''; W.city = ''; W.brief = ''; W.sent = null; await refresh();
         toast(r.draftError ? 'Article rédigé, mais pas encore mis en brouillon sur WordPress : ' + r.draftError : 'Article rédigé. Relisez-le, corrigez-le directement dans le texte si besoin, puis programmez-le.', !!r.draftError);
         go('article', r.article.id); return;
       } catch (e) { W.err = e.message; }
@@ -287,7 +290,7 @@
       el('div', { class: 'row btn-row' }, run, seeBtn),
       el('p', { class: 'muted small' }, demoOn() ? 'Mode démonstration : texte de test, aucun appel réel.' : 'Un article coûte un appel à l\'IA (quelques centimes). Cela peut prendre jusqu\'à quelques minutes.'));
     if (W.err) add(card, el('div', { class: 'alert mt' }, W.err));
-    if (W.sent) add(card, el('details', { class: 'faq', open: 'open' }, el('summary', {}, 'Ce qui sera envoyé à l\'IA'), el('div', { class: 'a' },
+    if (W.sent) add(card, previewNode = el('details', { class: 'faq', open: 'open' }, el('summary', {}, 'Ce qui sera envoyé à l\'IA'), el('div', { class: 'a' },
       el('p', { class: 'muted small' }, 'Modèle : ' + (W.sent.sent.model || '(aucun choisi)')),
       el('h3', {}, 'Message sur l\'entreprise et le sujet'), el('pre', { class: 'pre' }, W.sent.sent.user),
       el('h3', {}, 'Votre prompt (Réglages, Rédaction)'), el('pre', { class: 'pre' }, W.sent.sent.system || '(vide)'))));

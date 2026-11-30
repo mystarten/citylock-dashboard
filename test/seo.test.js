@@ -180,7 +180,7 @@ test('correction par l\'IA : consigne, modèle Haiku par défaut, historique, re
 
     // réglages : prompt de correction (validation) et modèle de correction (testé avant activation)
     assert.strictEqual((await call('PUT', '/api/settings', { editPrompt: 'court' })).status, 400);
-    assert.strictEqual((await call('PUT', '/api/settings', { editPrompt: 'x'.repeat(6001) })).status, 400);
+    assert.strictEqual((await call('PUT', '/api/settings', { editPrompt: 'x'.repeat(20001) })).status, 400);
     const ok = await call('PUT', '/api/settings', { editPrompt: 'Prompt de correction personnalisé, répond en JSON avec title et htmlContent. '.repeat(2) });
     assert.strictEqual(ok.status, 200);
     assert.deepStrictEqual(ok.json.editPromptProblems, []);

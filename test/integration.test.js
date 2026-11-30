@@ -95,7 +95,7 @@ test('API : auth, validation, un article, planning, programmation, publication, 
     assert.strictEqual((await call('PUT', '/api/settings', { zone: '' })).status, 400);
     assert.strictEqual((await call('PUT', '/api/settings', { systemPrompt: 'court' })).status, 400);
     assert.strictEqual((await call('PUT', '/api/settings', { systemPrompt: '' })).status, 400);
-    assert.strictEqual((await call('PUT', '/api/settings', { systemPrompt: 'x'.repeat(6001) })).status, 400);
+    assert.strictEqual((await call('PUT', '/api/settings', { systemPrompt: 'x'.repeat(20001) })).status, 400);
     assert.strictEqual((await call('PUT', '/api/settings', { minWords: 900, maxWords: 600 })).status, 400);
     assert.strictEqual((await call('PUT', '/api/settings', { minWords: 'x' })).status, 400);
     assert.strictEqual((await call('PUT', '/api/settings', { simulate: 'oui' })).status, 400);
@@ -105,7 +105,7 @@ test('API : auth, validation, un article, planning, programmation, publication, 
     assert.strictEqual(putMine.json.systemPrompt, mine.trim());
     assert.strictEqual(putMine.json.promptProblems.length, 3, 'avertissement : pas de JSON, ni title ni htmlContent');
     const defs = (await call('GET', '/api/ai/defaults')).json;
-    assert.ok(defs.systemPrompt.includes('N\'invente aucun chiffre') && defs.maxLength === 6000);
+    assert.ok(defs.systemPrompt.includes('N\'invente aucun chiffre') && defs.maxLength === 20000);
     assert.strictEqual((await call('PUT', '/api/settings', { systemPrompt: defs.systemPrompt })).json.systemPrompt, defs.systemPrompt); // « rétablir »
     // le modèle ne peut PAS être changé par la sauvegarde des réglages
     assert.strictEqual((await call('PUT', '/api/settings', { aiModel: 'pirate/modele-non-teste' })).json.aiModel, '');

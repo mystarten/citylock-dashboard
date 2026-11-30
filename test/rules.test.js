@@ -57,7 +57,7 @@ test('marqueur de source, faits à vérifier, tirets et flèches', () => {
   assert.ok(d.issues.some((i) => i.code === 'dash') && d.blocking === false); // simple remarque
 });
 
-test('instruction par défaut : texte fourni, moins de 6000 caractères, règles clés, format et longueur dedans', () => {
+test('instruction par défaut : texte fourni, moins de 20000 caractères, règles clés, format et longueur dedans', () => {
   assert.ok(DEFAULT_RULES.length < ai.MAX_RULES_LENGTH, `${DEFAULT_RULES.length} caractères`);
   assert.ok(DEFAULT_RULES.startsWith('Tu es rédacteur web pour Citylock, installateur d\'alarmes Ajax sans abonnement à Chatou'));
   for (const phrase of ['06 56 69 60 05 et 01 39 12 46 60', 'du lundi au vendredi, de 9h30 à 19h30', 'Mots interdits : meilleur, leader, certifié, garanti, 100 %, à vie, révolutionnaire, sans risque, haut de gamme, performant, fiabilité, spécialiste, efficacement',
