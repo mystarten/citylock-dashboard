@@ -343,3 +343,58 @@ test('brouillon automatique : chaque article rédigé arrive sur WordPress ; rel
     assert.deepStrictEqual([(await call('GET', '/api/write/status')).json.failed.length, (await call('GET', '/api/articles')).json.some((x) => x.keyword === 'alarme panne')], [0, true]);
   } finally { ai.generateArticle = orig; delete process.env.WRITE_COOLDOWN_MS; r.stop(); }
 });
+
+test('ville facultative : sans ville aucun lieu n\'est envoyé ; avec ville, seulement celle-là', () => {
+  const none = ai.buildUserPrompt({ keyword: 'alarme maison', city: '' }, { brandName: 'CITYLOCK', zone: 'Chatou, Yvelines' }, []);
+  assert.ok(!none.includes('Zone desservie') && !none.includes('Chatou, Yvelines'), 'la zone desservie ne part pas sans ville');
+  assert.ok(none.includes('Ville ciblée : aucune') && none.includes('N\'écris aucun nom de ville'));
+  const withCity = ai.buildUserPrompt({ keyword: 'alarme maison', city: 'Sartrouville' }, { brandName: 'CITYLOCK', zone: 'Chatou, Yvelines' }, []);
+  assert.ok(withCity.includes('Ville ciblée : Sartrouville') && withCity.includes('seule ville à citer') && withCity.includes('Zone desservie : Chatou, Yvelines'));
+  const p = require('../lib/defaultRules');
+  assert.ok(p.includes('UNIQUEMENT s\'il figure dans la demande') && p.includes('Ville ciblée : aucune') && p.includes('Pas de tableau par défaut') && p.includes('au moins 2 options sur au moins 3 critères'));
+  assert.ok(p.includes('Apporte de la valeur, pas du remplissage') && p.length < ai.MAX_RULES_LENGTH);
+  assert.ok(!/si le sujet s'y prête/.test(p), 'plus de tableau systématique');
+  assert.ok(require('../lib/defaultEditRules').includes('Ne cite aucune ville'));
+});
+
+test('éditeur : le HTML d\'un éditeur visuel est nettoyé (gras, italique, paragraphes, photos)', () => {
+  const out = ai.sanitizeHtml('<div>Texte <b>gras</b> et <i>italique</i> <span style="color:red">span</span></div><div><br></div><div><h2>Titre</h2></div><p><img src="https://citylock.fr/a.jpg" alt="Une alarme" onerror="x()"></p><img src="javascript:alert(1)"><img src="//evil.fr/x.png"><p><a href="https://ajax.systems/" style="x">Ajax</a></p>');
+  assert.ok(out.includes('<p>Texte <strong>gras</strong> et <em>italique</em> span</p>'), out);
+  assert.ok(out.includes('<h2>Titre</h2>') && !out.includes('<div') && !out.includes('<span') && !out.includes('style=') && !out.includes('onerror'));
+  assert.ok(out.includes('<img src="https://citylock.fr/a.jpg" alt="Une alarme">'));
+  assert.ok(!out.includes('javascript:') && !out.includes('evil.fr'), 'photos étrangères ou dangereuses retirées');
+  assert.ok(!/<p><br><\/p>|<p><\/p>/.test(out), 'plus de paragraphe vide');
+});
+
+test('anti-veille : /healthz sans connexion ; envoi de photos contrôlé (faux WordPress)', async () => {
+  const r = await setupReal(server);
+  const { call, fake } = r;
+  try {
+    // /healthz répond sans connexion et ne donne aucune information
+    const base = `http://127.0.0.1:${(await new Promise((res) => { const s2 = require('http').createServer(server); s2.listen(0, '127.0.0.1', () => res(s2)); }).then((s2) => { global.__s2 = s2; return s2.address(); })).port}`;
+    const hz = await fetch(base + '/healthz');
+    assert.deepStrictEqual([hz.status, await hz.text()], [200, 'ok']);
+    const noAuth = await fetch(base + '/api/media', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'citylock' }, body: JSON.stringify({ data: 'AAAA' }) });
+    assert.strictEqual(noAuth.status, 401);
+    global.__s2.close();
+
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 1)]);
+    const ok = await call('POST', '/api/media', { data: png.toString('base64'), name: 'Ma Photo Alarme.PNG', alt: 'Une alarme maison' });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.json));
+    assert.strictEqual(ok.json.url, 'https://x/uploads/ma-photo-alarme.png');
+    const m = fake.media[0];
+    assert.deepStrictEqual([m.mime, m.bytes, m.alt_text], ['image/png', png.length, 'Une alarme maison']);
+    // pas une photo (même avec un nom en .jpg), vide, trop lourde
+    assert.strictEqual((await call('POST', '/api/media', { data: Buffer.from('<?php echo 1;').toString('base64'), name: 'x.jpg' })).status, 400);
+    assert.strictEqual((await call('POST', '/api/media', { data: '', name: 'x.jpg' })).status, 400);
+    const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(8 * 1024 * 1024 + 10)]);
+    assert.strictEqual((await call('POST', '/api/media', { data: big.toString('base64'), name: 'x.jpg' })).status, 400);
+    assert.strictEqual(fake.media.length, 1, 'rien d\'autre n\'a été envoyé au site');
+    // le texte avec photo est conservé à l'enregistrement (adresse https), et la photo dangereuse est retirée
+    const a = r.add(r.make({ keyword: 'alarme maison' }));
+    const html = bodyWords(750) + '<p><img src="https://x/uploads/ma-photo-alarme.png" alt="x"></p>';
+    const put = await call('PUT', `/api/articles/${a.id}`, { htmlContent: bodyWords(750) + '<p><img src="https://citylock.fr/p.jpg" alt="Une alarme"></p><img src="javascript:1">' });
+    assert.strictEqual(put.status, 200);
+    assert.ok(put.json.article.htmlContent.includes('<img src="https://citylock.fr/p.jpg" alt="Une alarme">') && !put.json.article.htmlContent.includes('javascript:'), html.length > 0 ? put.json.article.htmlContent.slice(-200) : '');
+  } finally { r.stop(); }
+});

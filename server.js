@@ -27,11 +27,15 @@ if (!process.env.DASHBOARD_USER || !process.env.DASHBOARD_PASSWORD || !process.e
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '100kb' }));
+// Les envois de photos (/api/media) ont leur propre lecteur, plus large, et passent après la connexion.
+app.use((req, res, next) => (req.path === '/api/media' ? next() : express.json({ limit: '100kb' })(req, res, next)));
+
+// Réponse minimale pour les « pings » (réveil de l'hébergement, surveillance). Aucune donnée.
+app.get('/healthz', (req, res) => res.type('text').send('ok'));
 
 app.use((req, res, next) => {
   res.set({
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store',
@@ -746,6 +750,25 @@ app.delete('/api/articles/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// --- Photos ---
+// Envoi d'une photo (JPEG, PNG, WebP ou GIF, 8 Mo max) dans la médiathèque WordPress. Le type est vérifié sur le contenu, pas sur le nom.
+const IMAGE_TYPES = [['image/jpeg', 'jpg', (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff], ['image/png', 'png', (b) => b.slice(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))], ['image/gif', 'gif', (b) => b.slice(0, 4).toString() === 'GIF8'], ['image/webp', 'webp', (b) => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP']];
+app.post('/api/media', express.json({ limit: '12mb' }), wrap(async (req, res) => {
+  const b = req.body || {};
+  if (typeof b.data !== 'string' || !b.data) throw fail(400, 'Aucune photo reçue.');
+  const buf = Buffer.from(b.data, 'base64');
+  if (!buf.length) throw fail(400, 'La photo est vide.');
+  if (buf.length > 8 * 1024 * 1024) throw fail(400, 'La photo est trop lourde (8 Mo maximum). Réduisez-la avant de l\'envoyer.');
+  const kind = IMAGE_TYPES.find(([, , ok]) => ok(buf));
+  if (!kind) throw fail(400, 'Ce fichier n\'est pas une photo reconnue (JPEG, PNG, WebP ou GIF).');
+  if (isSimulated()) throw fail(400, 'Mode démonstration : l\'envoi de photos n\'est pas disponible. Collez plutôt l\'adresse d\'une photo.');
+  const base = ai.slugify(String(b.name || 'photo').replace(/\.[a-z0-9]+$/i, '')) || 'photo';
+  const alt = clean(b.alt, 300);
+  let out;
+  try { out = await wp.uploadMedia(buf, `${base}.${kind[1]}`, kind[0], alt); } catch (e) { throw fail(502, 'La photo n\'a pas pu être envoyée sur WordPress : ' + e.message); }
+  res.json(out);
+}));
+
 // --- Audit ---
 app.get('/api/audits', (req, res) => {
   const audits = store.getAudits();
@@ -778,6 +801,14 @@ app.post('/api/audit/run', wrap((req, res) => {
 // --- Démarrage ---
 const port = Number(process.env.PORT) || 3000;
 if (require.main === module) {
+  // Anti-veille (Render gratuit s'endort après 15 min sans visite) : tant que le serveur est réveillé, il se « visite » lui-même
+  // toutes les 10 minutes par son adresse publique. Render fournit RENDER_EXTERNAL_URL ; KEEP_ALIVE=false désactive.
+  const selfUrl = (process.env.RENDER_EXTERNAL_URL || process.env.KEEP_ALIVE_URL || '').replace(/\/+$/, '');
+  if (selfUrl && process.env.KEEP_ALIVE !== 'false') {
+    const ping = () => fetch(`${selfUrl}/healthz`, { signal: AbortSignal.timeout(20000) }).catch((e) => log.warn('Ping anti-veille échoué', e));
+    setInterval(ping, Number(process.env.KEEP_ALIVE_MS) || 10 * 60 * 1000).unref(); // 10 minutes (Render s'endort à 15)
+    log.info(`Anti-veille actif : ${selfUrl}/healthz toutes les 10 minutes`);
+  }
   // Articles programmés : on vérifie chaque heure que WordPress les a bien publiés.
   cron.schedule('5 * * * *', () => { syncScheduled().catch((e) => log.error('Suivi des articles programmés échoué', e)); }, { timezone: 'Europe/Paris' });
   // Tâche planifiée : lundi 8 h, Europe/Paris.

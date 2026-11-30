@@ -154,6 +154,28 @@ Sur la fiche d'un article (pas encore publié), la carte **Corriger avec l'IA** 
 - **Remettre en brouillon** : sur un article publié, le bouton (après confirmation) repasse l'article en brouillon sur WordPress. Il n'est plus visible du public, et tu peux le republier. Le journal garde la trace.
 - **Limite connue** : le bilan est lu dans la liste des articles de l'outil. Sur Render gratuit, cette liste est effacée au redémarrage (voir « Hébergement »).
 
+### Éditeur de texte intégré
+
+Le texte d'un article (pas encore publié) s'affiche **dans un vrai éditeur** : on clique, on écrit, on efface, sans voir de HTML.
+- Barre d'outils : gras, italique, titre, sous-titre, texte normal, listes, lien, photo, annuler et rétablir. Titre de l'article éditable en haut ; mot-clé, titre et description pour Google dans la zone dépliable sous le texte.
+- **Lien** : on surligne des mots, un bouton « Insérer un lien » apparaît à la fin de la sélection, on colle l'adresse (page du site `/page/`, ou `https://...`) ; deux boutons préremplissent les pages « alarme sans abonnement » et « alarme avec abonnement ». Un clic sur un lien existant permet de le modifier ou de le retirer. Une adresse invalide est refusée.
+- **Photo** : fichier de l'ordinateur (JPEG, PNG, WebP, GIF, 8 Mo max, type vérifié sur le contenu) envoyé dans la médiathèque WordPress avec sa description, ou adresse `https://`. Un clic sur une photo permet de changer sa description ou de la supprimer. En mode démonstration, seul le collage d'une adresse fonctionne.
+- **Enregistrer** : tant que ce n'est pas fait, l'état affiche « Modifications non enregistrées » ; quitter la page demande confirmation, et envoyer, programmer, publier, régénérer ou corriger avec l'IA sont refusés. Le texte collé est du texte simple (pas de mise en forme de Word).
+- Le HTML produit par le navigateur est nettoyé à l'enregistrement : gras et italique restent, les `div` deviennent des paragraphes, styles et scripts sont retirés, les photos ne sont gardées qu'en `https://` ou depuis le site. L'ancien écran HTML reste disponible sous « Code HTML (avancé) ».
+- Les panneaux de droite (actions, contrôle SEO...) **défilent avec la page** : ils ne sont plus collés à l'écran, donc ne se superposent plus.
+
+### Villes, tableaux et contenu (prompt par défaut)
+
+- **Ville facultative** : sans ville, l'article ne cible aucun lieu. Le message envoyé à l'IA ne contient alors **ni la zone desservie, ni aucun nom de lieu** et dit « Ville ciblée : aucune. N'écris aucun nom de ville, de département ni de région ». Avec une ville, c'est la seule citée (en plus de celles du mot-clé). Le prompt par défaut contient une règle « LIEUX » prioritaire, et le correcteur IA ne peut pas non plus en ajouter.
+- **Tableau seulement si utile** : pas de tableau par défaut ; un seul, uniquement quand le sujet compare au moins 2 options sur au moins 3 critères (par exemple avec ou sans abonnement).
+- **Contenu utile** : règle contre le remplissage (exemples concrets, erreurs fréquentes, étapes, angle propre à chaque article, plans et formules non répétés d'un article à l'autre).
+- Après la mise à jour, **cliquez sur « Rétablir le texte d'origine »** (Réglages, Rédaction) pour que vos réglages enregistrés prennent le nouveau prompt.
+- Non vérifié : seul un vrai modèle montrera s'il respecte ces consignes (pas de ville, pas de tableau superflu, variété des articles).
+
+### Anti-veille (hébergement gratuit)
+
+Render gratuit endort le serveur après 15 minutes sans visite. Le serveur se **visite lui-même toutes les 10 minutes** (`/healthz`, qui répond « ok » sans aucune donnée) par son adresse publique `RENDER_EXTERNAL_URL`, fournie par Render ; `KEEP_ALIVE=false` désactive. Vérifié en local : le serveur appelle bien l'adresse toutes les `KEEP_ALIVE_MS`. **Non vérifié sur Render** : tant que le serveur est réveillé, ces visites passent par le réseau public de Render et comptent comme du trafic. Limites : le serveur se réveille avec un redéploiement (et perd alors ses fichiers) ; Render gratuit offre environ 750 heures par mois, assez pour un service allumé en continu mais pas pour deux. Filet de sécurité conseillé : un service gratuit de surveillance (UptimeRobot, cron-job.org) qui appelle `https://votre-site.onrender.com/healthz` toutes les 5 minutes.
+
 ### Hébergement gratuit : ce qui survit à une réinitialisation
 
 Render gratuit met le serveur en veille après 15 minutes sans visite, et **efface le dossier de données à chaque redémarrage ou redéploiement**.

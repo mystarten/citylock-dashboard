@@ -120,8 +120,8 @@ label.check input { margin-top: 4px; width: 18px; height: 18px; accent-color: va
 .detail .col { display: flex; flex-direction: column; gap: 18px; }
 .detail .card { margin: 0; }
 .sticky { position: static; }
-/* Le bloc d'actions ne reste collé à l'écran que s'il tient dans la fenêtre : sinon il défile avec la page (et défile lui-même s'il est trop haut). */
-@media (min-width: 981px) and (min-height: 760px) { .sticky { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; } }
+/* Les panneaux de droite défilent avec la page : un bloc collé masquerait les cartes suivantes (contrôle SEO, liens...). */
+
 .post { background: #fff; }
 .post .post-title { font-size: 1.6rem; margin-bottom: 14px; }
 .preview { overflow-wrap: anywhere; }
@@ -318,3 +318,28 @@ input[type=number]:focus { border-color: var(--accent); outline: 3px solid var(-
 .seo-list li.ko .seo-val { color: var(--ko); font-weight: 700; }
 .seo-miss { color: var(--ko); font-weight: 700; }
 .seo-val { overflow-wrap: anywhere; }
+
+/* Éditeur visuel de l'article */
+.live-wrap { display: flex; flex-direction: column; gap: 14px; }
+.card.post .title-input { width: 100%; font-size: 1.5rem; font-weight: 800; color: var(--navy); border: 0; border-bottom: 2px solid var(--border); border-radius: 0; padding: 4px 0 10px; margin-bottom: 8px; background: transparent; }
+.card.post .title-input:focus { outline: none; border-bottom-color: var(--accent); }
+.live-bar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 0; background: #fff; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+.live-bar .tb { min-width: 36px; height: 34px; padding: 0 9px; border: 1px solid var(--border); background: #fff; border-radius: 8px; cursor: pointer; font: inherit; font-size: .9rem; color: var(--navy); display: inline-flex; align-items: center; justify-content: center; }
+.live-bar .tb:hover { background: var(--accent-soft); border-color: var(--accent); }
+.live-bar .tb .ic { width: 16px; height: 16px; }
+.live-bar .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.live-bar .grow { flex: 1; }
+.live-bar .live-status { white-space: nowrap; }
+.live-bar .live-status.dirty { color: var(--ko); font-weight: 700; }
+.preview.live { min-height: 320px; outline: none; cursor: text; padding: 4px 2px; }
+.preview.live:focus { box-shadow: 0 0 0 3px var(--accent-soft); border-radius: 6px; }
+.preview.live a { cursor: pointer; text-decoration: underline; }
+.preview.live img, .preview img { max-width: 100%; height: auto; border-radius: 8px; cursor: pointer; }
+.card.post { position: relative; }
+.float-btn { position: absolute; z-index: 20; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; border-radius: 8px; background: var(--navy); color: #fff; font: inherit; font-size: .88rem; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(20,33,61,.3); }
+.float-btn .ic { width: 14px; height: 14px; }
+.live-panel { position: absolute; z-index: 30; width: 320px; max-width: calc(100% - 8px); display: flex; flex-direction: column; gap: 8px; padding: 14px; background: #fff; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px rgba(20,33,61,.25); }
+.live-panel .row-between { margin: 0; }
+.live-panel input[type=text] { width: 100%; }
+.live-help { margin-top: 10px; }
+.small-area { min-height: 70px; }

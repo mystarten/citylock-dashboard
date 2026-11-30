@@ -130,6 +130,11 @@
   }
 
   function go(view, articleId) {
+    // Texte modifié dans l'éditeur mais pas enregistré : on demande avant de quitter la page.
+    if (S.live && S.live.dirty && !(view === 'article' && articleId === S.live.id)) {
+      if (!confirm('Vous avez des modifications non enregistrées dans cet article. Quitter sans les enregistrer ?')) return;
+    }
+    if (!(view === 'article' && articleId === (S.live && S.live.id))) S.live = null;
     S.view = view;
     S.articleId = articleId || null;
     if (view !== 'edit') S.edit = null;
@@ -246,35 +251,34 @@
   }
 
   function writeOne() {
-    const s = S.settings;
-    const W = S.one || (S.one = { sel: '', kw: '', city: '', busy: false, err: '', sent: null });
-    const sel = el('select', { id: 'one-topic', 'aria-label': 'Sujet' }, [...s.topics.map((t) => el('option', { value: t.id }, topicLabel(t))), el('option', { value: '__free' }, 'Un autre sujet (je le tape)')]);
-    sel.value = [...sel.options].some((o) => o.value === W.sel) ? W.sel : (s.topics.length ? sel.options[0].value : '__free');
-    const kw = el('input', { type: 'text', id: 'one-kw', maxlength: 100, placeholder: 'Mot-clé, par exemple : serrure connectée', 'aria-label': 'Mot-clé' });
-    const city = el('input', { type: 'text', id: 'one-city', maxlength: 60, placeholder: 'Ville (facultatif)', 'aria-label': 'Ville' });
+    const W = S.one || (S.one = { kw: '', city: '', busy: false, err: '', sent: null });
+    const kw = el('input', { type: 'text', id: 'one-kw', maxlength: 100, placeholder: 'Par exemple : alarme sans fil pour appartement', 'aria-label': 'Mot-clé de l\'article', autocomplete: 'off' });
+    const city = el('input', { type: 'text', id: 'one-city', maxlength: 60, placeholder: 'Laissez vide pour ne cibler aucune ville', 'aria-label': 'Ville (facultatif)', autocomplete: 'off' });
     kw.value = W.kw; city.value = W.city;
-    const free = el('div', { class: 'row mt' }, kw, city);
-    const sync = () => { W.sel = sel.value; W.kw = kw.value; W.city = city.value; free.classList.toggle('hidden', sel.value !== '__free'); };
-    [sel, kw, city].forEach((n) => n.addEventListener('input', sync)); sel.addEventListener('change', sync); sync();
-    const body = () => (sel.value === '__free' ? { keyword: kw.value, city: city.value } : { topicId: sel.value });
+    const sync = () => { W.kw = kw.value; W.city = city.value; };
+    [kw, city].forEach((n) => n.addEventListener('input', sync));
+    const body = () => ({ keyword: kw.value, city: city.value });
 
     const run = el('button', { class: 'btn primary big', type: 'button', disabled: W.busy ? true : false, onclick: safe(async () => {
-      sync(); W.busy = true; W.err = ''; render();
+      sync();
+      if (!kw.value.trim()) { toast('Tapez d\'abord le mot-clé de l\'article.', true); return; }
+      W.busy = true; W.err = ''; render();
       try {
         const r = await api('/write/one', 'POST', body());
-        W.busy = false; await refresh(); toast('Article rédigé. Relisez-le, modifiez-le si besoin, puis envoyez-le ou programmez-le.');
+        W.busy = false; W.kw = ''; W.city = ''; await refresh();
+        toast(r.draftError ? 'Article rédigé, mais pas encore mis en brouillon sur WordPress : ' + r.draftError : 'Article rédigé. Relisez-le, corrigez-le directement dans le texte si besoin, puis programmez-le.', !!r.draftError);
         go('article', r.article.id); return;
       } catch (e) { W.err = e.message; }
       W.busy = false; render();
     }) }, icon('spark'), W.busy ? 'Rédaction en cours...' : 'Rédiger l\'article');
 
-    const seeBtn = el('button', { class: 'btn', type: 'button', onclick: safe(async () => { sync(); W.sent = await api('/write/preview', 'POST', body()); render(); }) }, 'Voir ce qui sera envoyé à l\'IA');
+    const seeBtn = el('button', { class: 'btn', type: 'button', onclick: safe(async () => { sync(); if (!kw.value.trim()) { toast('Tapez d\'abord le mot-clé.', true); return; } W.sent = await api('/write/preview', 'POST', body()); render(); }) }, 'Voir ce qui sera envoyé à l\'IA');
     const card = el('div', { class: 'card' }, el('h2', {}, 'Un seul article'),
-      el('p', { class: 'muted' }, 'Il apparaît dans « Articles », en attente : vous pouvez le relire, le modifier à la main, l\'envoyer en brouillon sur le site ou le programmer à la date de votre choix.'),
-      el('label', { for: 'one-topic' }, 'Sujet'), sel, free,
+      el('p', { class: 'muted' }, 'Tapez le mot-clé de l\'article. La ville est facultative : sans ville, l\'article ne cible aucun lieu. L\'article arrive dans « Articles » : vous le relisez, le corrigez directement dans le texte, puis vous le programmez ou le publiez.'),
+      el('label', { for: 'one-kw' }, 'Mot-clé de l\'article'), kw,
+      el('label', { for: 'one-city' }, 'Ville (facultatif)'), city,
       el('div', { class: 'row btn-row' }, run, seeBtn),
-      el('p', { class: 'muted small' }, demoOn() ? 'Mode démonstration : texte de test, aucun appel réel.' : 'Un article coûte un appel à l\'IA (quelques centimes). Cela peut prendre jusqu\'à une minute.'));
-    if (!s.topics.length) add(card, el('p', { class: 'muted small' }, 'Astuce : enregistrez vos sujets dans Réglages, Rédaction pour les retrouver ici.'));
+      el('p', { class: 'muted small' }, demoOn() ? 'Mode démonstration : texte de test, aucun appel réel.' : 'Un article coûte un appel à l\'IA (quelques centimes). Cela peut prendre jusqu\'à quelques minutes.'));
     if (W.err) add(card, el('div', { class: 'alert mt' }, W.err));
     if (W.sent) add(card, el('details', { class: 'faq', open: 'open' }, el('summary', {}, 'Ce qui sera envoyé à l\'IA'), el('div', { class: 'a' },
       el('p', { class: 'muted small' }, 'Modèle : ' + (W.sent.sent.model || '(aucun choisi)')),
@@ -465,6 +469,182 @@
     } finally { S.regen = null; await refresh(); render(); }
   }
 
+
+  // ---------- Éditeur visuel : on corrige l'article directement dans le texte ----------
+  // Gras, italique, titres, listes, liens (surligner puis « Insérer un lien »), photos. Le code HTML n'est jamais visible.
+  function normalizeUrl(raw) {
+    const u = String(raw || '').trim();
+    if (!u) return null;
+    if (/^(javascript|data|vbscript):/i.test(u)) return null;
+    if (/^https?:\/\/\S+$/i.test(u) || /^\/(?!\/)\S*$/.test(u)) return u;
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(u)) return 'https://' + u; // « citylock.fr/page » -> https://...
+    return null;
+  }
+  const countWordsClient = (html) => { const d = document.createElement('div'); d.innerHTML = html.replace(/<\/(p|h2|h3|li|tr|blockquote)>/gi, ' '); return (d.textContent || '').split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t)).length; };
+  const fileToBase64 = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1] || ''); r.onerror = () => reject(new Error('Lecture de la photo impossible.')); r.readAsDataURL(file); });
+
+  function articleEditor(a) {
+    if (S.live && S.live.id === a.id && S.live.node) return S.live; // on garde l'éditeur (et ce qui y est tapé) quand la page se redessine
+    const L = S.live = { id: a.id, dirty: false, node: null };
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+
+    const titleIn = el('input', { type: 'text', class: 'title-input', maxlength: 200, 'aria-label': 'Titre de l\'article' }); titleIn.value = a.title;
+    const area = el('div', { class: 'preview live', contenteditable: 'true', spellcheck: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Texte de l\'article' });
+    area.innerHTML = a.htmlContent; // HTML assaini côté serveur
+    highlightMarkers(area);
+    const wrap = el('div', { class: 'live-wrap' });
+    const status = el('span', { class: 'muted small live-status' });
+    const saveBtn = el('button', { class: 'btn primary', type: 'button', disabled: true }, icon('check'), 'Enregistrer');
+    const updStatus = () => {
+      const w = countWordsClient(area.innerHTML), lm = limits();
+      status.textContent = (L.dirty ? 'Modifications non enregistrées · ' : 'Enregistré · ') + `${w} mots (visé : ${lm.min} à ${lm.max})`;
+      status.classList.toggle('dirty', L.dirty); saveBtn.disabled = !L.dirty;
+    };
+    const markDirty = () => { L.dirty = true; updStatus(); };
+    area.addEventListener('input', markDirty); titleIn.addEventListener('input', markDirty);
+
+    // --- Barre d'outils ---
+    const cmd = (name, val) => { area.focus(); document.execCommand(name, false, val); markDirty(); hideFloat(); };
+    const tbtn = (label, title, fn, extra) => el('button', { type: 'button', class: 'tb' + (extra ? ' ' + extra : ''), title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn }, label);
+    const toolbar = el('div', { class: 'live-bar', role: 'toolbar', 'aria-label': 'Mise en forme' },
+      tbtn(el('b', {}, 'G'), 'Gras', () => cmd('bold')), tbtn(el('i', {}, 'I'), 'Italique', () => cmd('italic')),
+      el('span', { class: 'sep' }),
+      tbtn('Titre', 'Titre de section (H2)', () => cmd('formatBlock', 'h2')), tbtn('Sous-titre', 'Sous-titre (H3)', () => cmd('formatBlock', 'h3')), tbtn('Texte', 'Texte normal', () => cmd('formatBlock', 'p')),
+      el('span', { class: 'sep' }),
+      tbtn('• Liste', 'Liste à puces', () => cmd('insertUnorderedList')), tbtn('1. Liste', 'Liste numérotée', () => cmd('insertOrderedList')),
+      el('span', { class: 'sep' }),
+      tbtn(icon('plug'), 'Insérer un lien (surlignez d\'abord des mots)', () => openLink()), tbtn(icon('file'), 'Insérer une photo', () => openImage()),
+      el('span', { class: 'sep' }),
+      tbtn('↶', 'Annuler la dernière modification', () => cmd('undo')), tbtn('↷', 'Rétablir', () => cmd('redo')),
+      el('span', { class: 'grow' }), status, saveBtn);
+
+    // --- Bouton flottant « Insérer un lien » au moment où l'on surligne du texte ---
+    let saved = null; // sélection mémorisée pendant qu'on tape l'adresse
+    const floatBtn = el('button', { type: 'button', class: 'float-btn hidden', onmousedown: (e) => e.preventDefault(), onclick: () => openLink() }, icon('plug'), 'Insérer un lien');
+    const panel = el('div', { class: 'live-panel hidden' });
+    const hideFloat = () => floatBtn.classList.add('hidden');
+    const closePanel = () => { panel.classList.add('hidden'); panel.replaceChildren(); saved = null; };
+    const inArea = (node) => node && area.contains(node.nodeType === 1 ? node : node.parentNode);
+    const place = (el2, rect) => { const w = wrap.getBoundingClientRect(); el2.style.top = `${Math.max(0, rect.bottom - w.top + 6)}px`; el2.style.left = `${Math.min(Math.max(0, rect.left - w.left), Math.max(0, w.width - 330))}px`; };
+    const closestLink = (node) => { let n = node && node.nodeType === 3 ? node.parentNode : node; while (n && n !== area) { if (n.tagName === 'A') return n; n = n.parentNode; } return null; };
+    const rememberSel = () => { const sel = window.getSelection(); if (sel.rangeCount && inArea(sel.anchorNode)) { saved = sel.getRangeAt(0).cloneRange(); return true; } return false; };
+    const restoreSel = () => { if (!saved) return false; area.focus(); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(saved); return true; };
+
+    const onSelect = () => {
+      const sel = window.getSelection();
+      if (!sel.rangeCount || sel.isCollapsed || !inArea(sel.anchorNode) || !inArea(sel.focusNode) || !panel.classList.contains('hidden')) { hideFloat(); return; }
+      place(floatBtn, sel.getRangeAt(0).getBoundingClientRect()); floatBtn.classList.remove('hidden');
+    };
+    area.addEventListener('mouseup', () => setTimeout(onSelect, 0));
+    area.addEventListener('keyup', (e) => { if (e.key.startsWith('Arrow') || e.key === 'Shift') onSelect(); else hideFloat(); });
+    area.addEventListener('scroll', hideFloat);
+
+    // Un clic sur un lien existant (ou sur une photo) ouvre son panneau de modification.
+    area.addEventListener('click', (e) => {
+      const lk = closestLink(e.target);
+      if (lk) { e.preventDefault(); const r = document.createRange(); r.selectNodeContents(lk); saved = r; openLink(lk); return; }
+      if (e.target.tagName === 'IMG') openPhoto(e.target);
+    });
+    // Coller : texte simple uniquement (le texte copié depuis Word ou un site apporte des mises en page indésirables).
+    area.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const t = (e.clipboardData || window.clipboardData).getData('text/plain');
+      if (t) { document.execCommand('insertText', false, t); markDirty(); }
+    });
+
+    const panelHead = (t) => el('div', { class: 'row-between' }, el('b', {}, t), el('button', { type: 'button', class: 'btn ghost', onclick: closePanel }, icon('x')));
+    const showPanel = (nodes, anchorRect) => { panel.replaceChildren(...nodes); panel.classList.remove('hidden'); place(panel, anchorRect); hideFloat(); const f = panel.querySelector('input'); if (f) f.focus(); };
+
+    function openLink(existing) {
+      if (!existing && !rememberSel()) { toast('Placez le curseur dans le texte, ou surlignez les mots du lien.', true); return; }
+      if (!existing) { const sel = window.getSelection(); if (sel.isCollapsed) { toast('Surlignez d\'abord les mots qui doivent devenir un lien.', true); return; } existing = closestLink(sel.anchorNode); }
+      const url = el('input', { type: 'text', placeholder: 'https://... ou /page-du-site/', 'aria-label': 'Adresse du lien', autocomplete: 'off', spellcheck: 'false' });
+      url.value = existing ? (existing.getAttribute('href') || '') : '';
+      const err = el('p', { class: 'form-error hidden' });
+      const preset = (label, href) => el('button', { type: 'button', class: 'btn', onmousedown: (e) => e.preventDefault(), onclick: () => { url.value = href; url.focus(); } }, label);
+      const apply = () => {
+        const u = normalizeUrl(url.value);
+        if (!u) { err.textContent = 'Adresse invalide. Écrivez https://exemple.fr ou /page-du-site/.'; err.classList.remove('hidden'); return; }
+        if (!restoreSel()) { closePanel(); return; }
+        if (existing && area.contains(existing)) existing.setAttribute('href', u); else document.execCommand('createLink', false, u);
+        area.querySelectorAll('a').forEach((x) => { x.removeAttribute('style'); });
+        markDirty(); closePanel();
+      };
+      url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } if (e.key === 'Escape') closePanel(); });
+      const sel = saved && saved.getBoundingClientRect ? saved.getBoundingClientRect() : area.getBoundingClientRect();
+      showPanel([panelHead(existing ? 'Modifier le lien' : 'Insérer un lien'),
+        el('label', { class: 'small' }, 'Adresse du lien'), url, err,
+        el('p', { class: 'muted small' }, 'Page de votre site : /page/ · Autre site : https://...'),
+        el('div', { class: 'row' }, preset('alarme sans abonnement', '/choisir-alarme-sans-abonnement/systeme-dalarme-sans-abonnement/'), preset('alarme avec abonnement', '/choisir-alarme-sans-abonnement/systeme-dalarme-avec-abonnement/')),
+        el('div', { class: 'row btn-row' }, el('button', { type: 'button', class: 'btn primary', onclick: apply }, 'Valider'),
+          existing ? el('button', { type: 'button', class: 'btn danger', onclick: () => { if (restoreSel()) { if (existing && area.contains(existing)) { const r = document.createRange(); r.selectNodeContents(existing); const sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(r); } document.execCommand('unlink'); markDirty(); } closePanel(); } }, 'Retirer le lien') : null)], sel);
+    }
+
+    function openImage() {
+      rememberSel();
+      const alt = el('input', { type: 'text', maxlength: 300, placeholder: 'Description de la photo (utile pour Google)', 'aria-label': 'Description de la photo' }); alt.value = a.imageAlt || '';
+      const url = el('input', { type: 'text', placeholder: 'https://... adresse d\'une photo', 'aria-label': 'Adresse de la photo', autocomplete: 'off' });
+      const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif', 'aria-label': 'Choisir une photo sur votre ordinateur' });
+      const msg = el('p', { class: 'muted small' }, 'Placez d\'abord le curseur à l\'endroit voulu dans le texte.');
+      const insert = (src) => {
+        restoreSel() || area.focus();
+        document.execCommand('insertHTML', false, `<p><img src="${src.replace(/"/g, '%22')}" alt="${alt.value.replace(/[<>"&]/g, ' ')}"></p>`);
+        markDirty(); closePanel();
+      };
+      const go1 = el('button', { type: 'button', class: 'btn primary', onclick: safe(async () => {
+        if (file.files && file.files[0]) {
+          const f = file.files[0];
+          if (f.size > 8 * 1024 * 1024) { msg.textContent = 'Cette photo dépasse 8 Mo : réduisez-la avant de l\'envoyer.'; return; }
+          msg.textContent = 'Envoi de la photo sur WordPress...';
+          const r = await api('/media', 'POST', { data: await fileToBase64(f), name: f.name, alt: alt.value });
+          insert(r.url);
+        } else {
+          const u = url.value.trim();
+          if (!/^https:\/\/\S+$/i.test(u)) { msg.textContent = 'L\'adresse doit commencer par https://.'; return; }
+          insert(u);
+        }
+      }) }, 'Insérer la photo');
+      showPanel([panelHead('Insérer une photo'), el('label', { class: 'small' }, 'Depuis votre ordinateur'), file, el('label', { class: 'small' }, 'Ou l\'adresse d\'une photo'), url,
+        el('label', { class: 'small' }, 'Description'), alt, msg, el('div', { class: 'row btn-row' }, go1)], (saved && saved.getBoundingClientRect ? saved.getBoundingClientRect() : area.getBoundingClientRect()));
+    }
+
+    function openPhoto(img) {
+      const alt = el('input', { type: 'text', maxlength: 300, 'aria-label': 'Description de la photo' }); alt.value = img.getAttribute('alt') || '';
+      const r = img.getBoundingClientRect();
+      showPanel([panelHead('Photo'), el('label', { class: 'small' }, 'Description'), alt,
+        el('div', { class: 'row btn-row' }, el('button', { type: 'button', class: 'btn primary', onclick: () => { img.setAttribute('alt', alt.value.replace(/[<>"&]/g, ' ')); markDirty(); closePanel(); } }, 'Valider'),
+          el('button', { type: 'button', class: 'btn danger', onclick: () => { const p = img.parentNode; img.remove(); if (p && p !== area && !p.textContent.trim() && !p.querySelector('img')) p.remove(); markDirty(); closePanel(); } }, 'Supprimer la photo'))], r);
+    }
+
+    // --- Google : mot-clé, titre, description (dans le même enregistrement) ---
+    const field = (label, hintTxt, node) => el('div', {}, el('label', { class: 'small' }, label), node, hintTxt ? el('p', { class: 'muted small hint' }, hintTxt) : null);
+    const kwIn = el('input', { type: 'text', maxlength: 100 }); kwIn.value = a.keyword;
+    const mtIn = el('input', { type: 'text', maxlength: 300 }); mtIn.value = a.metaTitle;
+    const mdIn = el('textarea', { rows: 3, maxlength: 500, class: 'small-area' }); mdIn.value = a.metaDescription;
+    [kwIn, mtIn, mdIn].forEach((n) => n.addEventListener('input', markDirty));
+    const google = el('details', { class: 'faq' }, el('summary', {}, 'Mot-clé, titre et description pour Google'), el('div', { class: 'a' },
+      field('Mot-clé principal', 'Envoyé à Yoast comme « mot-clé principal ».', kwIn), field('Titre pour Google', '50 caractères conseillés.', mtIn), field('Description pour Google', '130 à 155 caractères, avec le mot-clé.', mdIn)));
+
+    saveBtn.addEventListener('click', safe(async () => {
+      if (!L.dirty) return;
+      const html = area.innerHTML;
+      const body = { title: titleIn.value, metaTitle: mtIn.value, metaDescription: mdIn.value, keyword: kwIn.value, htmlContent: html };
+      let r;
+      try { r = await api(`/articles/${a.id}`, 'PUT', body); } catch (e) {
+        if (e.code !== 'wp_changed' || !confirm(e.message)) throw e;
+        r = await api(`/articles/${a.id}`, 'PUT', { ...body, force: true });
+      }
+      L.dirty = false;
+      toast(r.syncError ? 'Enregistré ici, mais le site n\'a pas pu être mis à jour : ' + r.syncError + ' Cliquez à nouveau sur « Enregistrer » pour réessayer.' : r.siteUpdated ? 'Enregistré. Le brouillon sur le site est à jour.' : 'Enregistré.', !!r.syncError);
+      S.live = null; S.seo = {}; await refresh(); render();
+    }));
+
+    wrap.append(el('div', { class: 'card post' }, titleIn, toolbar, area, floatBtn, panel,
+      el('p', { class: 'muted small live-help' }, 'Cliquez dans le texte pour le corriger. Pour un lien : surlignez des mots, puis « Insérer un lien ». Cliquez sur un lien ou une photo pour la modifier.')), google);
+    L.node = wrap; updStatus();
+    return L;
+  }
+
   function viewArticle() {
     const a = S.articles.find((x) => x.id === S.articleId);
     if (!a) { go('articles'); return []; }
@@ -475,14 +655,16 @@
       return el('div', { class: 's ' + state }, el('span', { class: 'n' }, state === 'done' ? icon('check') : i + 1), t);
     }));
 
-    const preview = previewOf(a.htmlContent);
+    const editable = a.status !== 'publie' && !a.imported && !!a.simulated === demoOn();
+    const preview = editable ? null : previewOf(a.htmlContent);
+    const unsaved = () => { if (S.live && S.live.id === a.id && S.live.dirty) { toast('Enregistrez d\'abord vos modifications (bouton « Enregistrer » au-dessus du texte).', true); return true; } return false; };
     const wpUrl = safeUrl(a.wpLink);
     const mismatch = !!a.simulated !== demoOn(); // créé dans l'autre mode (démonstration/réel)
-    const reload = async () => { S.seo = {}; await refresh(); render(); };
+    const reload = async () => { S.seo = {}; S.live = null; await refresh(); render(); };
     const busy = S.regen === a.id;
-    const regenBtn = () => el('button', { class: 'btn' + (!c.inRange ? ' primary' : ''), type: 'button', disabled: busy ? true : false, onclick: safe(() => regenerate(a)) }, icon('refresh'), busy ? 'Rédaction en cours...' : 'Régénérer');
+    const regenBtn = () => el('button', { class: 'btn' + (!c.inRange ? ' primary' : ''), type: 'button', disabled: busy ? true : false, onclick: safe(() => { if (unsaved()) return; return regenerate(a); }) }, icon('refresh'), busy ? 'Rédaction en cours...' : 'Régénérer');
     const locked = !!a.imported; // vient de WordPress avec des éléments que l'outil ne sait pas reproduire
-    const editBtn = locked ? null : el('button', { class: 'btn', type: 'button', onclick: () => go('edit', a.id) }, icon('file'), 'Modifier');
+    const editBtn = locked ? null : el('button', { class: 'btn ghost', type: 'button', onclick: () => go('edit', a.id) }, icon('file'), 'Code HTML (avancé)');
 
     // Programmer : une date, une heure (10 h par défaut), un bouton.
     const scheduleBlock = (label) => {
@@ -493,6 +675,7 @@
         el('div', { class: 'row' }, d, t),
         el('p', { class: 'muted small' }, 'Heure de Paris. WordPress publie l\'article tout seul à ce moment : l\'outil n\'a pas besoin d\'être ouvert.'),
         el('div', { class: 'actions' }, el('button', { class: 'btn primary big', type: 'button', onclick: safe(async () => {
+          if (unsaved()) return;
           if (!d.value) { toast('Choisissez une date.', true); return; }
           const r = await confirmed(`/articles/${a.id}/schedule`, { date: d.value, time: t.value });
           if (r) { toast('Article programmé : ' + fmtDateTime(r.scheduledAt) + '.'); await reload(); }
@@ -500,7 +683,7 @@
     };
     const publishNow = () => {
       const chk = el('input', { type: 'checkbox', id: 'validated' });
-      const pub = el('button', { class: 'btn', type: 'button', disabled: true, onclick: safe(async () => { const r = await confirmed(`/articles/${a.id}/publish`, { validated: true }); if (r) { toast('Article publié sur votre site.'); await reload(); } }) }, icon('check'), 'Publier maintenant');
+      const pub = el('button', { class: 'btn', type: 'button', disabled: true, onclick: safe(async () => { if (unsaved()) return; const r = await confirmed(`/articles/${a.id}/publish`, { validated: true }); if (r) { toast('Article publié sur votre site.'); await reload(); } }) }, icon('check'), 'Publier maintenant');
       chk.addEventListener('change', () => { pub.disabled = !chk.checked; });
       return el('div', { class: 'sched' }, el('h3', {}, a.status === 'a_relire' ? 'Ou publier directement' : 'Ou publier tout de suite'), el('label', { class: 'check', for: 'validated' }, chk, el('span', {}, 'J\'ai relu et validé cet article')), el('div', { class: 'actions' }, pub));
     };
@@ -511,7 +694,7 @@
     } else if (a.status === 'a_relire') {
       add(actions, el('div', { class: 'eyebrow' }, 'Étape suivante'), el('h2', {}, 'Cet article est en attente'),
         el('p', { class: 'muted small' }, 'Il n\'est pas encore sur votre site. Relisez-le, puis choisissez : brouillon (invisible du public), programmation, ou publication directe.'),
-        el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: safe(async () => { const r = await confirmed(`/articles/${a.id}/send`, {}); if (r) { toast('Brouillon créé sur votre site (invisible du public).'); await reload(); } }) }, icon('send'), 'Envoyer en brouillon sur le site')),
+        el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: safe(async () => { if (unsaved()) return; const r = await confirmed(`/articles/${a.id}/send`, {}); if (r) { toast('Brouillon créé sur votre site (invisible du public).'); await reload(); } }) }, icon('send'), 'Envoyer en brouillon sur le site')),
         scheduleBlock('Ou programmer la publication (10 h par défaut)'), publishNow());
     } else if (a.status === 'brouillon_wp') {
       add(actions, el('div', { class: 'eyebrow' }, 'Dernière étape'), el('h2', {}, 'Brouillon sur votre site'),
@@ -568,6 +751,7 @@
       instr.addEventListener('input', () => { S.aiDraft = S.aiDraft || {}; S.aiDraft[a.id] = instr.value; });
       const busyAi = S.aiBusy === a.id;
       const run = el('button', { class: 'btn primary', type: 'button', disabled: busyAi ? true : false, onclick: safe(async () => {
+        if (unsaved()) return;
         if (instr.value.trim().length < 5) { toast('Expliquez d\'abord ce qu\'il faut changer.', true); return; }
         S.aiBusy = a.id; render();
         try {
@@ -637,7 +821,7 @@
         a.versionsCount ? el('span', { class: 'muted small' }, `${a.versionsCount} ${plural(a.versionsCount, 'version précédente', 'versions précédentes')}`) : null),
       stepper,
       el('div', { class: 'detail' },
-        el('div', { class: 'col' }, el('div', { class: 'card post' }, el('h1', { class: 'post-title' }, a.title), preview)),
+        el('div', { class: 'col' }, editable ? articleEditor(a).node : el('div', { class: 'card post' }, el('h1', { class: 'post-title' }, a.title), preview)),
         el('div', { class: 'col side-col' }, actions, aiCard, seoBox, planned, checks, yoast, serp, linksCard)),
     ];
   }
@@ -1133,7 +1317,7 @@
       faq('Pourquoi un article est-il « laissé de côté » ?', 'Parce qu\'il a un problème qui demande votre œil : longueur hors de la plage, mot interdit, marqueur [SOURCE A VERIFIER] à remplacer, ou faits à vérifier. Ouvrez-le, corrigez-le avec « Modifier », puis programmez-le.'),
       faq('Un article est trop court. Que faire ?', 'Le prompt demande 600 à 900 mots, mais certains modèles écrivent plus court. L\'outil ne réessaie pas tout seul : l\'article est signalé, et il ne part pas sans votre confirmation. Cliquez sur « Régénérer », ou changez de modèle (Réglages, Rédaction).'),
       faq('Comment faire corriger un article par l\'IA ?', 'Ouvrez l\'article, carte « Corriger avec l\'IA » : écrivez ce qu\'il faut changer et où, puis cliquez sur « Corriger avec l\'IA ». Elle réécrit l\'article en gardant le SEO. Le résultat indique les points SEO hors critères avant et après : si quelque chose s\'est dégradé, c\'est signalé et « Annuler cette correction » remet la version d\'avant. Le modèle (Haiku par défaut) et le prompt de correction se règlent dans Réglages, Rédaction.'),
-      faq('Comment modifier un article à la main ?', 'Ouvrez l\'article, puis « Modifier » : titre, texte, description Google, mot-clé principal, faits à vérifier. Le bouton « Insérer un lien » ajoute un lien à l\'endroit du curseur. Chaque enregistrement garde la version d\'avant. Si l\'article est déjà sur le site, il est mis à jour en même temps.'),
+      faq('Comment corriger un article directement dans le texte ?', 'Ouvrez l\'article : le texte est un vrai éditeur. Cliquez où vous voulez, écrivez, effacez. La barre au-dessus donne le gras, l\'italique, les titres, les listes et les photos. Cliquez sur « Enregistrer » quand vous avez fini : tant que ce n\'est pas fait, l\'état indique « Modifications non enregistrées » et le programmer ou publier est refusé.', 'Pour un lien : surlignez les mots avec la souris, un bouton « Insérer un lien » apparaît, cliquez dessus et collez l\'adresse (page de votre site : /page/, autre site : https://...). Deux boutons proposent les pages « alarme sans abonnement » et « alarme avec abonnement ». Cliquez sur un lien ou une photo pour le modifier ou le retirer.', 'Pour une photo : placez le curseur à l\'endroit voulu, bouton photo de la barre, puis choisissez un fichier sur votre ordinateur (envoyé dans la médiathèque WordPress) ou collez l\'adresse d\'une photo en https. Le mot-clé, le titre et la description pour Google sont dans la zone dépliable sous le texte.'),
       faq('Les liens « alarme avec / sans abonnement » ne s\'ouvraient pas', 'Les liens du texte sont des adresses de votre site (par exemple /choisir-alarme-sans-abonnement/…). Dans l\'aperçu, ils s\'ouvraient par erreur sur ce tableau de bord : c\'est corrigé, ils s\'ouvrent maintenant sur citylock.fr dans un nouvel onglet. La carte « Liens dans le texte » de chaque article les liste pour les tester.'),
       faq('Pourquoi Yoast est-il rouge ?', 'Avant, l\'outil n\'envoyait ni le mot-clé principal, ni le titre SEO, ni la description à Yoast. Désormais il le fait, à condition d\'installer une fois un petit extrait de code dans WordPress (Réglages, Connexions, carte « Yoast SEO »). Les autres voyants (longueur du texte, mot-clé dans l\'introduction, liens…) dépendent du contenu.'),
       faq('Comment relier mon site WordPress ?', 'Dans « Réglages », onglet « Connexions » : un administrateur crée un mot de passe d\'application dans WordPress, vous collez l\'identifiant et ce mot de passe, puis « Enregistrer et tester ».'),
