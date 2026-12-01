@@ -23,6 +23,8 @@
         <p class="muted">Entrez vos identifiants pour accéder à votre espace.</p>
         <label for="user">Identifiant</label>
         <input id="user" type="text" autocomplete="username" required>
+        <label for="who">Votre prénom <span class="muted small">(pour le journal d'activité)</span></label>
+        <input id="who" type="text" maxlength="30" autocomplete="given-name" placeholder="Par exemple : Laurent">
         <label for="pw">Mot de passe</label>
         <input id="pw" type="password" autocomplete="current-password" required>
         <label class="check"><input id="remember" type="checkbox" checked><span>Rester connecté sur cet appareil (30 jours)</span></label>
@@ -37,6 +39,7 @@
     <aside class="side">
       <div class="brand">CITYLOCK<i></i></div>
       <nav id="nav" aria-label="Navigation"></nav>
+      <div id="me" class="side-me small"></div>
       <button id="logout" class="side-out" type="button"></button>
     </aside>
     <div class="content">

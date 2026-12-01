@@ -18,6 +18,9 @@ const dates = require('./lib/dates');
 const journal = require('./lib/journal');
 const seoCheck = require('./lib/seoCheck');
 const places = require('./lib/places');
+const activity = require('./lib/activity');
+const version = require('./lib/version');
+const act = (src, kind, summary, details) => activity.log(src, kind, summary, details);
 
 // --- Configuration obligatoire ---
 if (!process.env.DASHBOARD_USER || !process.env.DASHBOARD_PASSWORD || !process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 16) {
@@ -60,16 +63,100 @@ const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).ca
 const fail = (status, message, code) => Object.assign(new Error(message), { httpStatus: status, ...(code ? { code } : {}) });
 
 // --- Session ---
-app.get('/api/session', (req, res) => res.json({ authenticated: auth.isAuthenticated(req), simulate: isSimulated() }));
+app.get('/api/session', (req, res) => { const ses = auth.sessionOf(req); res.json({ authenticated: !!ses, name: ses ? ses.name : '', simulate: isSimulated() }); });
 app.post('/api/login', (req, res) => {
   const b = req.body || {};
-  const r = auth.login(req, res, b.username, b.password, b.remember === true);
-  if (!r.ok) return res.status(r.status).json({ error: r.error });
-  res.json({ ok: true });
+  const r = auth.login(req, res, b.username, b.password, b.remember === true, b.name);
+  if (!r.ok) {
+    if (r.refused) act({ name: r.name, device: auth.deviceLabel(req.headers['user-agent']) }, 'connexion_echec', `Connexion refusée : ${auth.maxDevices()} appareils sont déjà connectés`, { connectes: r.connected });
+    else if (r.status === 401) act({ name: 'Inconnu', device: auth.deviceLabel(req.headers['user-agent']) }, 'connexion_echec', `Tentative de connexion refusée (identifiant « ${activity.short(b.username, 40)} », mot de passe incorrect)`);
+    return res.status(r.status).json({ error: r.error, ...(r.connected ? { connected: r.connected } : {}) });
+  }
+  act(r.session, 'connexion', `s'est connecté·e (${r.session.device})`);
+  res.json({ ok: true, name: r.session.name });
 });
-app.post('/api/logout', (req, res) => { auth.logout(res); res.json({ ok: true }); });
+app.post('/api/logout', (req, res) => { const c = auth.logout(req, res); if (c) act({ name: c.name, device: '' }, 'deconnexion', 's\'est déconnecté·e'); res.json({ ok: true }); });
 
 app.use('/api', auth.requireAuth);
+
+// Journal des actions sur les articles : un middleware les note toutes après coup (seulement si l'action a réussi).
+const quote = (t) => `« ${activity.short(t, 80)} »`;
+const blocksText = (html) => String(html || '').replace(/<\/(p|h2|h3|li|ul|ol|table|tr|blockquote)>/gi, '</$1>\n').split('\n').map((l) => rules.htmlToText(l)).filter(Boolean).join('\n');
+const ARTICLE_ACTIONS = [
+  ['POST', /^\/([^/]+)\/send$/, 'article_envoye', (t) => `a envoyé ${t} en brouillon sur WordPress`],
+  ['POST', /^\/([^/]+)\/schedule$/, 'article_programme', (t, r) => `a programmé ${t} pour le ${r.body && r.body.date ? r.body.date : '?'} à ${(r.body && r.body.time) || '10:00'} (heure de Paris)`],
+  ['POST', /^\/schedule-all$/, 'article_programme', () => 'a programmé tous les articles datés'],
+  ['POST', /^\/([^/]+)\/unschedule$/, 'article_programme', (t) => `a annulé la programmation de ${t} (retour en brouillon)`],
+  ['POST', /^\/([^/]+)\/publish$/, 'article_publie', (t) => `a publié ${t}`],
+  ['POST', /^\/([^/]+)\/unpublish$/, 'article_brouillon', (t) => `a remis ${t} en brouillon sur WordPress`],
+  ['DELETE', /^\/([^/]+)$/, 'article_supprime', (t) => `a supprimé ${t}`],
+  ['POST', /^\/([^/]+)\/regenerate$/, 'article_genere', (t) => `a régénéré ${t}`],
+  ['POST', /^\/([^/]+)\/revert$/, 'article_version', (t) => `a restauré une version précédente de ${t}`],
+  ['PUT', /^\/([^/]+)\/planned$/, 'article_date', (t, r) => `a ${r.body && r.body.plannedDate ? `fixé la date prévue de ${t} au ${r.body.plannedDate}` : `retiré la date prévue de ${t}`}`],
+  ['POST', /^\/import$/, 'import', () => 'a récupéré les brouillons et articles programmés depuis WordPress'],
+  ['POST', /^\/purge-demo$/, 'article_supprime', () => 'a supprimé les articles de démonstration'],
+  ['POST', /^\/([^/]+)\/ai-edit$/, 'article_ia', (t, r) => `a demandé à l'IA de corriger ${t}`],
+  ['PUT', /^\/([^/]+)$/, 'article_modifie', (t) => `a modifié ${t}`],
+];
+app.use('/api/articles', (req, res, next) => {
+  if (req.method === 'GET') return next();
+  const hit = ARTICLE_ACTIONS.find(([m, re]) => m === req.method && re.test(req.path));
+  if (!hit) return next();
+  const id = (hit[1].exec(req.path) || [])[1];
+  const a = id && id !== 'import' ? store.getArticles().find((x) => x.id === id) : null;
+  const before = a ? { title: a.title, metaTitle: a.metaTitle, metaDescription: a.metaDescription, keyword: a.keyword, html: a.htmlContent } : null;
+  const body = req.body || {};
+  const who = { name: req.session.name, device: req.session.device };
+  res.on('finish', () => {
+    if (res.statusCode >= 400) return;
+    const t = before ? quote(before.title) : '';
+    let summary = hit[3](t, { body });
+    let details;
+    if (hit[2] === 'article_modifie' && before) {
+      const now = store.getArticles().find((x) => x.id === id);
+      if (now) {
+        const changed = ['title', 'metaTitle', 'metaDescription', 'keyword'].filter((k) => before[k] !== now[k]);
+        const wb = rules.countWords(before.html), wa = rules.countWords(now.htmlContent);
+        const labels = { title: 'titre', metaTitle: 'titre Google', metaDescription: 'description Google', keyword: 'mot-clé' };
+        const parts = [...changed.map((k) => labels[k]), ...(before.html !== now.htmlContent ? [`texte (${wb} puis ${wa} mots)`] : [])];
+        if (!parts.length) return; // enregistrement sans aucun changement
+        summary = `a modifié ${t} : ${parts.join(', ')}`;
+        details = { ...activity.lineDiff(blocksText(before.html), blocksText(now.htmlContent)), champs: Object.fromEntries(changed.map((k) => [labels[k], { avant: before[k], apres: now[k] }])) };
+        if (before.title !== now.title) summary = summary.replace(t, `${t} (devenu ${quote(now.title)})`);
+      }
+    }
+    if (hit[2] === 'article_ia') details = { consigne: activity.short(body.instruction, 1000) };
+    act(who, hit[2], summary, details);
+  });
+  next();
+});
+
+// Présence : l'interface dit toutes les 20 s où en est la personne ; la liste des appareils connectés et le journal sont lisibles par les deux.
+app.post('/api/presence', (req, res) => { const b = req.body || {}; auth.setPresence(req.session, b.view, b.detail); res.json({ ok: true }); });
+app.get('/api/activity', wrap((req, res) => {
+  const all = store.getActivity();
+  const who = typeof req.query.who === 'string' ? req.query.who : '';
+  const kind = typeof req.query.kind === 'string' ? req.query.kind : '';
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+  let list = all;
+  if (who) list = list.filter((e) => e.who === who);
+  if (kind) list = list.filter((e) => e.kind === kind || e.kind.startsWith(kind + '_'));
+  res.json({
+    version: version.info(), maxDevices: auth.maxDevices(), devices: auth.presenceList(req.session.sid),
+    people: [...new Set(all.map((e) => e.who))], kinds: activity.KINDS, total: list.length,
+    entries: list.slice(-limit).reverse(),
+  });
+}));
+// Déconnecter un autre appareil (libère une place sur les 2).
+app.post('/api/activity/disconnect', wrap((req, res) => {
+  const sid = req.body && req.body.sid;
+  if (typeof sid !== 'string') throw fail(400, 'Appareil inconnu.');
+  if (sid === req.session.sid) throw fail(400, 'C\'est votre propre appareil : utilisez « Se déconnecter ».');
+  const gone = auth.disconnect(sid);
+  if (!gone) throw fail(404, 'Cet appareil n\'est plus connecté.');
+  act(req, 'appareil', `a déconnecté l'appareil de ${gone.name} (${gone.device})`);
+  res.json({ ok: true });
+}));
 
 // --- Etat de configuration (jamais les valeurs) ---
 app.get('/api/status', (req, res) => {
@@ -101,6 +188,7 @@ app.get('/api/settings', (req, res) => res.json(publicSettings()));
 app.put('/api/settings', wrap((req, res) => {
   const b = req.body || {};
   const s = store.getSettings();
+  const before = { systemPrompt: s.systemPrompt, editPrompt: s.editPrompt, minWords: s.minWords, maxWords: s.maxWords, zone: s.zone, brandName: s.brandName, autoDraft: s.autoDraft, simulate: s.simulate };
   const zone = b.zone !== undefined ? clean(b.zone, 80) : s.zone;
   const brandName = b.brandName !== undefined ? clean(b.brandName, 60) : s.brandName;
   if (!zone || !brandName) throw fail(400, 'La zone desservie et le nom commercial sont obligatoires.');
@@ -128,6 +216,14 @@ app.put('/api/settings', wrap((req, res) => {
   if (typeof b.simulate === 'boolean') s.simulate = b.simulate;
   if (typeof b.autoDraft === 'boolean') s.autoDraft = b.autoDraft;
   store.saveSettings(s);
+  // Journal : un enregistrement par changement, avec le détail des lignes ajoutées et retirées pour les prompts.
+  if (s.systemPrompt !== before.systemPrompt) act(req, 'prompt', `a modifié le prompt de rédaction (${before.systemPrompt.length} puis ${s.systemPrompt.length} caractères)`, activity.lineDiff(before.systemPrompt, s.systemPrompt));
+  if (s.editPrompt !== before.editPrompt) act(req, 'prompt_correction', `a modifié le prompt de correction par l'IA (${(before.editPrompt || '').length} puis ${s.editPrompt.length} caractères)`, activity.lineDiff(before.editPrompt, s.editPrompt));
+  if (s.minWords !== before.minWords || s.maxWords !== before.maxWords) act(req, 'reglages', `a changé la longueur contrôlée : ${before.minWords} à ${before.maxWords} mots, puis ${s.minWords} à ${s.maxWords} mots`);
+  if (s.zone !== before.zone) act(req, 'reglages', `a changé la zone desservie : « ${before.zone} » puis « ${s.zone} »`);
+  if (s.brandName !== before.brandName) act(req, 'reglages', `a changé le nom commercial : « ${before.brandName} » puis « ${s.brandName} »`);
+  if (s.autoDraft !== before.autoDraft) act(req, 'reglages', `a ${s.autoDraft ? 'activé' : 'désactivé'} le brouillon automatique sur WordPress`);
+  if (s.simulate !== before.simulate) act(req, 'reglages', `a ${s.simulate ? 'activé' : 'désactivé'} le mode démonstration`);
   res.json(publicSettings(s));
 }));
 
@@ -140,13 +236,16 @@ app.post('/api/topics', wrap((req, res) => {
   if (s.topics.some((t) => t.keyword.toLowerCase() === keyword.toLowerCase() && (t.city || '').toLowerCase() === city.toLowerCase())) throw fail(409, 'Ce sujet existe déjà.');
   s.topics.push({ id: crypto.randomUUID(), keyword, city });
   store.saveSettings(s);
+  act(req, 'sujets', `a ajouté le sujet « ${keyword} »${city ? ` (ville : ${city})` : ''}`);
   res.status(201).json(publicSettings(s));
 }));
 
 app.delete('/api/topics/:id', wrap((req, res) => {
   const s = store.getSettings();
+  const gone = s.topics.find((t) => t.id === req.params.id);
   s.topics = s.topics.filter((t) => t.id !== req.params.id);
   store.saveSettings(s);
+  if (gone) act(req, 'sujets', `a supprimé le sujet « ${gone.keyword} »${gone.city ? ` (ville : ${gone.city})` : ''}`);
   res.json(publicSettings(s));
 }));
 
@@ -170,6 +269,7 @@ app.put('/api/secrets', wrap((req, res) => {
   for (const [name, v] of Object.entries(updates)) secrets.set(name, v);
   if (wpUser !== undefined) { const s = store.getSettings(); s.wpUser = wpUser; store.saveSettings(s); }
   log.info('Clés ou identifiants modifiés depuis l\'interface (valeurs non journalisées)');
+  act(req, 'cles', `a modifié : ${[...Object.entries(updates).map(([n, v]) => `${labels[n]} (${v ? 'enregistrée' : 'effacée'})`), ...(wpUser !== undefined ? ['identifiant WordPress'] : [])].join(', ')} (valeurs non journalisées)`);
   res.json(publicSettings());
 }));
 
@@ -178,6 +278,7 @@ const EXPORTABLE = ['systemPrompt', 'editPrompt', 'minWords', 'maxWords', 'zone'
 app.get('/api/settings/export', (req, res) => {
   const s = store.getSettings();
   const data = { app: 'citylock-reglages', version: 1, exportedAt: new Date().toISOString(), settings: Object.fromEntries(EXPORTABLE.map((k) => [k, s[k]])) };
+  act(req, 'sauvegarde', 'a téléchargé une sauvegarde des réglages');
   res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="reglages-citylock.json"' });
   res.send(JSON.stringify(data, null, 2));
 });
@@ -187,6 +288,7 @@ app.post('/api/settings/import', express.json({ limit: '2mb' }), wrap((req, res)
   if (b.app !== 'citylock-reglages' || !b.settings || typeof b.settings !== 'object') throw fail(400, 'Ce fichier n\'est pas une sauvegarde des réglages CityLock.');
   const src = b.settings;
   const s = store.getSettings();
+  const prevPrompt = s.systemPrompt;
   if (typeof src.systemPrompt === 'string') {
     const p = src.systemPrompt.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
     if (p.length < 80 || p.length > ai.MAX_RULES_LENGTH) throw fail(400, 'Le prompt de la sauvegarde n\'a pas une longueur valide.');
@@ -198,6 +300,7 @@ app.post('/api/settings/import', express.json({ limit: '2mb' }), wrap((req, res)
   if (typeof src.brandName === 'string' && src.brandName.trim()) s.brandName = clean(src.brandName, 60);
   if (typeof src.autoDraft === 'boolean') s.autoDraft = src.autoDraft;
   if (Array.isArray(src.topics)) s.topics = src.topics.slice(0, 50).filter((t) => t && typeof t.keyword === 'string' && t.keyword.trim()).map((t) => ({ id: crypto.randomUUID(), keyword: clean(t.keyword, 100), city: places.canonicalCity(t.city) }));
+  act(req, 'sauvegarde', 'a restauré une sauvegarde des réglages (prompt, longueurs, sujets, entreprise)', activity.lineDiff(prevPrompt, s.systemPrompt));
   store.saveSettings(s);
   res.json(publicSettings(s));
 }));
@@ -238,6 +341,7 @@ app.post('/api/ai/model', wrap(async (req, res) => {
   if (forEdit) { if (candidate !== (s.editModel || '')) { s.editModel = candidate; store.saveSettings(s); } }
   else if (candidate !== (s.aiModel || '')) { s.aiModelPrevious = s.aiModel || ''; s.aiModel = candidate; store.saveSettings(s); }
   log.info(`Modèle ${forEdit ? 'de correction ' : ''}activé : ${tested.model}`);
+  act(req, 'modele', `a activé le modèle ${tested.model}${forEdit ? ' pour la correction par l\'IA' : ' pour la rédaction'}`);
   res.json({ ok: true, model: tested.model, active: tested.model, message: `Modèle activé : ${tested.model}` });
 }));
 
@@ -444,6 +548,7 @@ app.post('/api/write/one', wrap(async (req, res) => {
   const rec = makeRecord(topic, art, topic.instructions ? { briefing: topic.instructions } : {});
   store.saveArticles([...store.getArticles(), rec]);
   const draftErr = await autoDraftIfWanted(rec, s);
+  act(req, 'article_genere', `a rédigé « ${rec.title} » (mot-clé : ${rec.keyword}${rec.city ? `, ville : ${rec.city}` : ''}) · ${rules.countWords(rec.htmlContent)} mots · modèle ${rec.modelUsed}`, { keyword: rec.keyword, city: rec.city || '', consignes: rec.briefing || '', modele: rec.modelUsed });
   res.json({ article: articleView(rec), ...(draftErr ? { draftError: draftErr } : {}) });
 }));
 
@@ -490,6 +595,8 @@ app.post('/api/write/batch', wrap((req, res) => {
   assertWriteReady(s);
   takeWriteSlot(todo.length);
   Object.assign(batch, { running: true, total: todo.length, done: 0, errors: [], notes: [], failed: [] });
+  const who = { name: req.session.name, device: req.session.device };
+  act(who, 'lot', `a lancé la rédaction de ${todo.length} article${todo.length > 1 ? 's' : ''} : ${todo.map((t) => t.topic.keyword).join(' ; ')}`);
   res.status(202).json({ started: todo.length });
 
   (async () => {
@@ -500,12 +607,14 @@ app.post('/api/write/batch', wrap((req, res) => {
         const rec = makeRecord(topic, art, { plannedDate });
         store.saveArticles([...store.getArticles(), rec]);
         const draftErr = await autoDraftIfWanted(rec, s);
+        act(who, 'article_genere', `« ${rec.title} » rédigé dans le lot (mot-clé : ${rec.keyword}${rec.city ? `, ville : ${rec.city}` : ''}, date prévue ${plannedDate}) · ${rules.countWords(rec.htmlContent)} mots · modèle ${rec.modelUsed}`, { keyword: rec.keyword, city: rec.city || '', modele: rec.modelUsed });
         if (draftErr) batch.notes.push(`« ${topic.keyword} » : rédigé, mais pas encore mis en brouillon sur WordPress (${draftErr}). Il reste ici ; utilisez « Envoyer en brouillon ».`);
         const c = checkArt(rec);
         if (!c.inRange) batch.notes.push(`« ${topic.keyword} » : ${c.words} mots (attendu ${c.limits.min} à ${c.limits.max}). À régénérer ou à corriger avant de le programmer.`);
       } catch (e) {
         log.error(`Rédaction échouée pour « ${topic.keyword} »`, e);
         batch.errors.push(`${topic.keyword} : ${e.message}`);
+        act(who, 'lot', `Échec de la rédaction de « ${topic.keyword} » : ${e.message}`);
         batch.failed.push({ keyword: topic.keyword, city: topic.city || '', plannedDate }); // pour le bouton « Relancer »
       }
       batch.done += 1;
@@ -804,6 +913,7 @@ app.post('/api/media', express.json({ limit: '12mb' }), wrap(async (req, res) =>
   const alt = clean(b.alt, 300);
   let out;
   try { out = await wp.uploadMedia(buf, `${base}.${kind[1]}`, kind[0], alt); } catch (e) { throw fail(502, 'La photo n\'a pas pu être envoyée sur WordPress : ' + e.message); }
+  act(req, 'photo', `a envoyé une photo (${kind[1]}, ${Math.round(buf.length / 1024)} Ko)${alt ? ` : « ${alt} »` : ''}`);
   res.json(out);
 }));
 

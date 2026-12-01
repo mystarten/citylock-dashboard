@@ -1,3 +1,4 @@
+process.env.MAX_DEVICES = process.env.MAX_DEVICES || '50'; // les tests ouvrent plusieurs connexions : pas de limite d'appareils
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -34,7 +35,7 @@ test('contrôle SEO : tout bon, puis chaque défaut signalé en rouge', () => {
   assert.deepStrictEqual(r2.items.filter((i) => !i.ok).map((i) => i.id), ['keyword', 'seoTitle', 'meta']);
   assert.ok(r2.items[0].detail.includes('extrait de code Yoast absent'));
   // méta trop courte, slug sans mot-clé, pas assez de liens, un lien externe de trop, mot-clé trop rare
-  const bad = { title: 'Guide complet', keyword: kw, htmlContent: '<p>Texte sans rien.</p><h2>Titre</h2><a href="https://a.fr/">a</a><a href="https://b.fr/">b</a>' };
+  const bad = { title: 'Guide complet', keyword: kw, htmlContent: '<p>Texte sans rien.</p><h2>Titre</h2><a href="https://a.fr/">a</a><a href="https://b.fr/">b</a><a href="https://c.fr/">c</a>' };
   const r3 = seo.analyze(bad, { slug: 'guide', meta: { _yoast_wpseo_focuskw: kw, _yoast_wpseo_title: 'x', _yoast_wpseo_metadesc: 'trop court' }, content: bad.htmlContent }, 'https://citylock.fr');
   const ko = r3.items.filter((i) => !i.ok).map((i) => i.id);
   for (const id of ['seoTitle', 'meta', 'slug', 'internal', 'external', 'occurrences', 'inTitle', 'intro', 'h2']) assert.ok(ko.includes(id), 'devrait être rouge : ' + id);
@@ -151,7 +152,7 @@ test('correction par l\'IA : consigne, modèle Haiku par défaut, historique, re
     assert.strictEqual(req.messages[0].content, store.getSettings().editPrompt.trim());  // le prompt de correction des réglages, rien d'ajouté
     assert.ok(req.messages[1].content.includes('MOTCLE : alarme maison') && req.messages[1].content.includes('Raccourcis l\'introduction') && req.messages[1].content.includes('Titre initial'));
     assert.ok(req.max_tokens >= 32000);
-    assert.ok(req.messages[0].content.includes('Exactement un lien externe') && req.messages[0].content.includes('MOTCLE apparaît entre 6 et 10 fois'), 'le prompt de correction garde les critères SEO');
+    assert.ok(req.messages[0].content.includes('Exactement un lien externe') && req.messages[0].content.includes('La forme exacte de MOTCLE'), 'le prompt de correction garde les critères SEO');
     assert.strictEqual(e.json.model, 'anthropic/claude-haiku-5-5');
     assert.ok(e.json.article.title.startsWith('Titre généré'));
     assert.strictEqual(e.json.article.keyword, 'alarme maison');                       // le mot-clé ne change jamais
@@ -401,8 +402,8 @@ test('anti-veille : /healthz sans connexion ; envoi de photos contrôlé (faux W
 
 test('mot-clé avec lieu : phrases en français correct, forme corrigée dans le H1 et le SEO', () => {
   const p = require('../lib/defaultRules');
-  assert.ok(p.includes('au Vésinet') && p.includes('Pas de phrase bancale'));
-  assert.ok(p.includes('forme corrigée') && p.includes('focusKeyphrase'));
+  assert.ok(p.includes('au Vésinet') && p.includes('MOTS-CLÉS : COMMENT LES UTILISER'));
+  assert.ok(p.includes('jamais « Pourquoi envisager un remplacement alarme X ? »') && p.includes('focusKeyphrase'));
   assert.ok(require('../lib/defaultEditRules').includes('« au Vésinet »'));
 });
 
@@ -455,4 +456,19 @@ test('sauvegarde des réglages : export sans clés, restauration validée', asyn
     assert.strictEqual((await r.call('POST', '/api/settings/import', { app: 'autre' })).status, 400);
     assert.strictEqual((await r.call('POST', '/api/settings/import', { app: 'citylock-reglages', settings: { systemPrompt: 'trop court' } })).status, 400);
   } finally { r.stop(); }
+});
+
+test('contrôle SEO adouci : formes correctes en français acceptées (remplacer / remplacement), forme exacte limitée', () => {
+  const seo = require('../lib/seoCheck');
+  const kw = 'quel remplacement pour alarme Verisure';
+  const html = '<p>Remplacer son alarme Verisure demande réflexion. Suite du texte.</p><h2>Comment remplacer son alarme Verisure ?</h2><h2>Quel remplacement alarme Verisure : les options ?</h2><h2>Que prévoir ?</h2><p>Le remplacement d\'une alarme Verisure se prépare. Une alarme Verisure vieillit. <a href="/x/">a</a> <a href="/y/">b</a> <a href="https://ajax.systems/">Ajax</a></p>';
+  const a = { title: 'Quel remplacement pour alarme Verisure : les options', keyword: kw, focusKeyphrase: kw, htmlContent: html };
+  const meta = { _yoast_wpseo_focuskw: kw, _yoast_wpseo_title: 'Remplacement de votre alarme Verisure %%sep%% %%sitename%%', _yoast_wpseo_metadesc: 'Remplacement de votre alarme Verisure sans abonnement : comparez vos options calmement, puis appelez-nous au 06 56 69 60 05 ou demandez un devis.' };
+  const r = seo.analyze(a, { slug: 'remplacement-alarme-verisure', meta, content: html }, 'https://citylock.fr');
+  assert.deepStrictEqual(r.items.filter((i) => !i.ok).map((i) => i.id), [], JSON.stringify(r.items.filter((i) => !i.ok)));
+  // la forme exacte répétée 10 fois reste signalée (bourrage), un texte sans les mots du mot-clé aussi
+  const stuffed = { ...a, htmlContent: html + Array.from({ length: 10 }, () => '<p>quel remplacement pour alarme Verisure.</p>').join('') };
+  assert.strictEqual(seo.analyze(stuffed, { slug: 'x', meta, content: stuffed.htmlContent }, 'https://citylock.fr').items.find((i) => i.id === 'occurrences').ok, false);
+  const none = { ...a, title: 'Guide complet', htmlContent: '<p>Texte sans rien.</p>' };
+  assert.strictEqual(seo.analyze(none, { slug: 'guide', meta, content: none.htmlContent }, 'https://citylock.fr').items.find((i) => i.id === 'occurrences').ok, false);
 });

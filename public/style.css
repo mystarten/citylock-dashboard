@@ -343,3 +343,23 @@ input[type=number]:focus { border-color: var(--accent); outline: 3px solid var(-
 .live-panel input[type=text] { width: 100%; }
 .live-help { margin-top: 10px; }
 .small-area { min-height: 70px; }
+
+/* Activité : version, appareils connectés, journal */
+.side-me { color: #b9c3d6; padding: 0 10px; }
+.devices { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.device { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.device .grow { min-width: 0; overflow-wrap: anywhere; }
+.avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+.act-list { margin-top: 14px; display: flex; flex-direction: column; }
+.act-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.act-kind { font-weight: 700; color: var(--navy); }
+.act-sum { overflow-wrap: anywhere; margin-top: 2px; }
+.act-more summary { cursor: pointer; color: var(--accent-d); font-size: .88rem; margin-top: 4px; }
+.act-details { margin-top: 8px; padding: 10px 12px; background: var(--bg); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; }
+.act-details ul.diff { margin: 4px 0 0; padding-left: 18px; font-size: .85rem; }
+.act-details .del, .act-details ul.del-list li { color: var(--ko); }
+.act-details .ins, .act-details ul.ins-list li { color: var(--ok); }
+.act-details ul.del-list li { text-decoration: line-through; }
+@media (max-width: 720px) { .act-row { grid-template-columns: 1fr; gap: 4px; } }
+.row select { flex: 1 1 200px; width: auto; min-width: 0; }

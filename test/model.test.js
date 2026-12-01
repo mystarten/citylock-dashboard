@@ -1,3 +1,4 @@
+process.env.MAX_DEVICES = process.env.MAX_DEVICES || '50'; // les tests ouvrent plusieurs connexions : pas de limite d'appareils
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');

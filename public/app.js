@@ -24,6 +24,7 @@
     refresh: 'M21 12a9 9 0 1 1-3-6.7M21 3v6h-6',
     send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
     spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
+    users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   };
   function icon(name, extra) {
     const s = document.createElementNS(NS, 'svg');
@@ -90,6 +91,7 @@
     ['write', 'Rédiger', 'spark'],
     ['articles', 'Articles', 'file'],
     ['score', 'Score du site', 'gauge'],
+    ['activity', 'Activité', 'users'],
     ['settings', 'Réglages', 'sliders'],
     ['help', 'Aide', 'help'],
   ];
@@ -120,6 +122,7 @@
         icon(ic), el('span', {}, label), n ? el('span', { class: 'dot' }, n) : null);
     }));
     $('logout').replaceChildren(icon('logout'), el('span', {}, 'Se déconnecter'));
+    $('me').textContent = S.name ? 'Connecté : ' + S.name : '';
   }
 
   async function refresh() {
@@ -142,6 +145,8 @@
     window.scrollTo(0, 0);
     render();
     if (view === 'score') watchAudit();
+    if (view === 'activity') { loadActivity(); }
+    sendPresence();
     if (view === 'articles' || view === 'home') refresh().then(() => { if (S.view === view) render(); }).catch(() => {}); // met aussi à jour les articles publiés par WordPress
   }
 
@@ -150,7 +155,7 @@
     renderNav();
     const main = $('main');
     main.replaceChildren();
-    const views = { home: viewHome, write: viewWrite, articles: viewArticles, article: viewArticle, edit: viewEdit, score: viewScore, settings: viewSettings, help: viewHelp };
+    const views = { home: viewHome, write: viewWrite, articles: viewArticles, article: viewArticle, edit: viewEdit, score: viewScore, activity: viewActivity, settings: viewSettings, help: viewHelp };
     main.append(...[].concat(views[S.view]()).filter(Boolean));
   }
   const head = (title, sub, right) => el('div', { class: 'page-head' }, el('div', {}, el('h1', {}, title), sub ? el('p', { class: 'muted' }, sub) : null), right || null);
@@ -1360,13 +1365,93 @@
     ];
   }
 
+
+  // ---------- Présence et activité ----------
+  function presenceDetail() {
+    const labels = { home: 'consulte l\'accueil', write: 'prépare un article', articles: 'regarde la liste des articles', score: 'regarde le score du site', activity: 'regarde l\'activité', help: 'lit l\'aide' };
+    if (S.view === 'settings') return `est dans les réglages (${S.settingsTab === 'connexions' ? 'connexions' : 'rédaction'})`;
+    if (S.view === 'article' || S.view === 'edit') {
+      const a = S.articles.find((x) => x.id === S.articleId);
+      return (S.live && S.live.dirty ? 'modifie ' : 'lit ') + (a ? '« ' + a.title + ' »' : 'un article');
+    }
+    return labels[S.view] || '';
+  }
+  function sendPresence() { if (!S.authed) return; api('/presence', 'POST', { view: S.view, detail: presenceDetail() }).catch(() => {}); }
+  setInterval(sendPresence, 20000);
+
+  const ago = (iso) => { const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000)); return s < 10 ? 'à l\'instant' : s < 90 ? `il y a ${s} s` : s < 5400 ? `il y a ${Math.round(s / 60)} min` : fmtDateTime(iso); };
+  const GROUPS = [['', 'Tout'], ['connexion', 'Connexions'], ['prompt', 'Prompts'], ['reglages', 'Réglages'], ['modele', 'Modèles d\'IA'], ['cles', 'Clés'], ['sujets', 'Sujets'], ['article', 'Articles'], ['lot', 'Rédaction en lot'], ['photo', 'Photos'], ['import', 'Récupérations WordPress'], ['sauvegarde', 'Sauvegardes'], ['appareil', 'Appareils']];
+  S.act = { data: null, who: '', kind: '', limit: 100, open: new Set(), err: '' };
+  let actTimer = null;
+  async function loadActivity() {
+    clearTimeout(actTimer);
+    try {
+      const q = new URLSearchParams({ limit: String(S.act.limit) }); if (S.act.who) q.set('who', S.act.who); if (S.act.kind) q.set('kind', S.act.kind);
+      S.act.data = await api('/activity?' + q.toString()); S.act.err = '';
+    } catch (e) { S.act.err = e.message; }
+    if (S.view === 'activity') { render(); actTimer = setTimeout(loadActivity, 10000); }
+  }
+
+  function detailsOf(e) {
+    const d = e.details; if (!d) return null;
+    const box = el('div', { class: 'act-details' });
+    if (d.champs && Object.keys(d.champs).length) add(box, ...Object.entries(d.champs).map(([k, v]) => el('p', { class: 'small' }, el('b', {}, k + ' : '), el('span', { class: 'del' }, String(v.avant || '(vide)')), ' puis ', el('span', { class: 'ins' }, String(v.apres || '(vide)')))));
+    if (d.consigne) add(box, el('p', { class: 'small' }, el('b', {}, 'Consigne : '), d.consigne));
+    if (d.consignes) add(box, el('p', { class: 'small' }, el('b', {}, 'Consignes : '), d.consignes));
+    if (d.keyword) add(box, el('p', { class: 'small' }, el('b', {}, 'Mot-clé : '), d.keyword + (d.city ? ' · ' + d.city : '') + (d.modele ? ' · modèle ' + d.modele : '')));
+    if (d.connectes) add(box, el('p', { class: 'small' }, 'Déjà connectés : ' + d.connectes.map((c) => `${c.name} (${c.device})`).join(', ')));
+    if (d.removed && d.removed.length) add(box, el('div', {}, el('b', { class: 'small' }, `Retiré (${d.removed.length} ligne${d.removed.length > 1 ? 's' : ''})`), el('ul', { class: 'diff del-list' }, d.removed.map((l) => el('li', {}, l)))));
+    if (d.added && d.added.length) add(box, el('div', {}, el('b', { class: 'small' }, `Ajouté (${d.added.length} ligne${d.added.length > 1 ? 's' : ''})`), el('ul', { class: 'diff ins-list' }, d.added.map((l) => el('li', {}, l)))));
+    return box.childNodes.length ? box : null;
+  }
+
+  function viewActivity() {
+    const D = S.act.data;
+    const out = [head('Activité', 'Qui est connecté, ce que chacun fait, et tout ce qui a été modifié.')];
+    if (S.act.err) out.push(el('div', { class: 'alert' }, S.act.err));
+    if (!D) { out.push(el('p', { class: 'muted' }, 'Chargement...')); return out; }
+
+    const v = D.version;
+    out.push(el('div', { class: 'card' }, el('div', { class: 'row-between' }, el('h2', {}, 'Version du logiciel'), el('span', { class: 'pill ok big' }, v.label)),
+      el('p', { class: 'muted small' }, `Numéro ${v.version}${v.commit ? ' · version déployée (commit) ' + v.commit : ''} · serveur démarré ${ago(v.startedAt)}`),
+      el('details', { class: 'faq' }, el('summary', {}, 'Nouveautés'), el('div', { class: 'a' }, v.changelog.map((c) => el('div', {}, el('h3', {}, `v${c.v} · ${new Date(c.date + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`), el('ul', { class: 'tasks' }, c.notes.map((n) => el('li', {}, n)))))))));
+
+    out.push(el('div', { class: 'card' }, el('div', { class: 'row-between' }, el('h2', {}, 'Connectés maintenant'), el('span', { class: 'pill' + (D.devices.length >= D.maxDevices ? ' warn' : ' ok') }, `${D.devices.length} appareil${D.devices.length > 1 ? 's' : ''} sur ${D.maxDevices}`)),
+      el('div', { class: 'devices' }, D.devices.map((d) => el('div', { class: 'device' },
+        el('span', { class: 'avatar' }, (d.name || '?').slice(0, 1).toUpperCase()),
+        el('div', { class: 'grow' }, el('b', {}, d.name + (d.me ? ' (vous)' : '')), el('div', { class: 'muted small' }, `${d.device} · ${d.detail || 'est connecté·e'}`), el('div', { class: 'muted small' }, `Connecté ${ago(new Date(d.since).toISOString())} · dernier signe ${ago(new Date(d.lastSeen).toISOString())}`)),
+        d.me ? el('span', { class: 'pill ok' }, el('span', { class: 'live-dot' }), 'ici') : el('button', { class: 'btn danger', type: 'button', onclick: safe(async () => { if (!confirm(`Déconnecter ${d.name} (${d.device}) ? Cette personne devra se reconnecter.`)) return; await api('/activity/disconnect', 'POST', { sid: d.sid }); toast('Appareil déconnecté.'); loadActivity(); }) }, 'Déconnecter')))),
+      el('p', { class: 'muted small' }, `Deux appareils au maximum peuvent être connectés en même temps. Un appareil compte comme connecté tant que la page est ouverte (il disparaît 90 secondes après sa fermeture). L'adresse IP n'est pas conservée.`)));
+
+    const who = el('select', { 'aria-label': 'Personne' }, [el('option', { value: '' }, 'Tout le monde'), ...D.people.map((n) => el('option', { value: n }, n))]); who.value = S.act.who;
+    const kind = el('select', { 'aria-label': 'Type d\'action' }, GROUPS.map(([k, l]) => el('option', { value: k }, l))); kind.value = S.act.kind;
+    who.addEventListener('change', () => { S.act.who = who.value; S.act.limit = 100; loadActivity(); });
+    kind.addEventListener('change', () => { S.act.kind = kind.value; S.act.limit = 100; loadActivity(); });
+    const list = el('div', { class: 'act-list' });
+    if (!D.entries.length) list.append(el('p', { class: 'muted' }, 'Rien dans le journal pour ce filtre.'));
+    D.entries.forEach((e) => {
+      const det = detailsOf(e);
+      const row = el('div', { class: 'act-row' }, el('div', { class: 'act-time muted small' }, fmtDateTime(e.at)),
+        el('div', { class: 'grow' }, el('div', {}, el('span', { class: 'pill' }, e.who), ' ', el('span', { class: 'act-kind' }, D.kinds[e.kind] || e.kind)), el('div', { class: 'act-sum' }, e.summary), det ? (() => { const dt = el('details', { class: 'act-more' }, el('summary', {}, 'Voir le détail'), det); if (S.act.open.has(e.id)) dt.open = true; dt.addEventListener('toggle', () => { if (dt.open) S.act.open.add(e.id); else S.act.open.delete(e.id); }); return dt; })() : null,
+          e.device ? el('div', { class: 'muted small' }, e.device) : null));
+      list.append(row);
+    });
+    out.push(el('div', { class: 'card' }, el('div', { class: 'row-between' }, el('h2', {}, 'Journal des modifications'), el('span', { class: 'muted small' }, `${D.total} ${D.total > 1 ? 'entrées' : 'entrée'}`)),
+      el('p', { class: 'muted small' }, 'Tout y est : connexions, prompts (avec les lignes ajoutées et retirées), réglages, clés (sans leur valeur), articles rédigés, modifiés, corrigés par l\'IA, programmés, publiés, supprimés. Sur l\'hébergement gratuit, ce journal est effacé à un redémarrage du serveur.'),
+      el('div', { class: 'row' }, who, kind), list,
+      D.total > D.entries.length ? el('div', { class: 'actions' }, el('button', { class: 'btn', type: 'button', onclick: () => { S.act.limit = Math.min(500, S.act.limit + 100); loadActivity(); } }, `Voir plus (${D.entries.length} sur ${D.total})`)) : null));
+    return out;
+  }
+
   // ---------- Connexion ----------
   function showLogin() {
+    S.authed = false; S.name = '';
     clearTimeout(pollTimer);
     $('app').classList.add('hidden');
     $('login').classList.remove('hidden');
   }
-  async function showApp() {
+  async function showApp(name) {
+    S.authed = true; if (name) S.name = name;
     $('login').classList.add('hidden');
     $('app').classList.remove('hidden');
     await refresh();
@@ -1383,9 +1468,11 @@
     const err = $('login-error');
     err.classList.add('hidden');
     try {
-      await api('/login', 'POST', { username: $('user').value, password: $('pw').value, remember: $('remember').checked });
+      const who = $('who').value.trim();
+      try { localStorage.setItem('cl_name', who); } catch { /* stockage indisponible */ }
+      const r = await api('/login', 'POST', { username: $('user').value, password: $('pw').value, remember: $('remember').checked, name: who });
       $('pw').value = '';
-      await showApp();
+      await showApp(r.name);
     } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); }
   });
   $('logout').addEventListener('click', safe(async () => { await api('/logout', 'POST'); showLogin(); }));
@@ -1393,7 +1480,7 @@
   (async () => {
     try {
       const r = await fetch('/api/session', { credentials: 'same-origin' }).then((x) => x.json());
-      if (r.authenticated) await showApp(); else showLogin();
+      if (r.authenticated) await showApp(r.name); else { try { $('who').value = localStorage.getItem('cl_name') || ''; } catch { /* rien */ } showLogin(); }
     } catch { showLogin(); }
   })();
 })();

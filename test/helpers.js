@@ -1,4 +1,5 @@
 // Outils partagés par les tests d'API : serveur sur un port libre, client avec connexion, texte de n mots.
+process.env.MAX_DEVICES = process.env.MAX_DEVICES || '50'; // les tests ouvrent plusieurs connexions : pas de limite d'appareils
 const listen = (app) => new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
 
 // Client HTTP déjà connecté (cookie conservé). Retourne { status, json }.

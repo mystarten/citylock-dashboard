@@ -1,3 +1,4 @@
+process.env.MAX_DEVICES = process.env.MAX_DEVICES || '50'; // les tests ouvrent plusieurs connexions : pas de limite d'appareils
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
@@ -61,7 +62,7 @@ test('instruction par défaut : texte fourni, moins de 20000 caractères, règle
   assert.ok(DEFAULT_RULES.length < ai.MAX_RULES_LENGTH, `${DEFAULT_RULES.length} caractères`);
   assert.ok(DEFAULT_RULES.startsWith('Tu es rédacteur web pour Citylock, installateur d\'alarmes Ajax sans abonnement à Chatou'));
   for (const phrase of ['06 56 69 60 05 et 01 39 12 46 60', 'du lundi au vendredi, de 9h30 à 19h30', 'Mots interdits : meilleur, leader, certifié, garanti, 100 %, à vie, révolutionnaire, sans risque, haut de gamme, performant, fiabilité, spécialiste, efficacement',
-    'Longueur : 700 à 900 mots', 'Un bloc « Questions fréquentes »', 'systeme-dalarme-avec-abonnement/', 'Ne vise jamais « alarme sans abonnement » ni « alarme autonome ».', 'focusKeyphrase', 'seoTitle', 'imageAlt', 'Exactement un lien externe', 'MOTCLE apparaît entre 6 et 10 fois',
+    'Longueur : 700 à 900 mots', 'Un bloc « Questions fréquentes »', 'systeme-dalarme-avec-abonnement/', 'Ne vise jamais « alarme sans abonnement » ni « alarme autonome ».', 'focusKeyphrase', 'seoTitle', 'imageAlt', 'Exactement un lien externe', 'MOTS-CLÉS : COMMENT LES UTILISER', 'forme exacte de MOTCLE',
     'FORMAT DE RÉPONSE', '"title"', '"htmlContent"', '"faitsAVerifier"', '700 à 900 mots']) {
     assert.ok(DEFAULT_RULES.includes(phrase), 'manque : ' + phrase);
   }
