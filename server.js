@@ -472,8 +472,11 @@ async function importFromWp() {
     const title = ((p.title && (p.title.raw || p.title.rendered)) || '').trim() || '(sans titre)';
     const html = ai.sanitizeHtml(raw);
     const kw = String(meta._yoast_wpseo_focuskw || '').trim() || title;
+    // Brouillon : date_gmt = date de création. Programmé : date_gmt est la date future, on prend la dernière modification.
+    const wpDate = (p.status === 'future' ? p.modified_gmt : p.date_gmt) || '';
+    const created = wpDate && !isNaN(new Date(wpDate + 'Z')) ? new Date(wpDate + 'Z').toISOString() : new Date().toISOString();
     list.push({
-      id: crypto.randomUUID(), topicId: null, keyword: kw, focusKeyphrase: kw, city: '', createdAt: new Date().toISOString(), status, wpId: p.id, wpLink: p.link, simulated: false,
+      id: crypto.randomUUID(), topicId: null, keyword: kw, focusKeyphrase: kw, city: '', createdAt: created, status, wpId: p.id, wpLink: p.link, simulated: false,
       title, metaTitle: String(meta._yoast_wpseo_title || '').replace(/\s*%%sep%%\s*%%sitename%%\s*$/, '') || title, metaDescription: String(meta._yoast_wpseo_metadesc || ''),
       slug: p.slug || ai.slugify(title), htmlContent: html, internalLinkSuggestions: [], faitsAVerifier: [], warnings: [], wordCount: rules.countWords(html),
       versionAt: new Date().toISOString(), versionLabel: 'Récupéré depuis WordPress', yoast: !!meta._yoast_wpseo_focuskw,

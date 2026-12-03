@@ -52,7 +52,7 @@ function create({ robots = true } = {}) {
   app.post('/wp-json/wp/v2/media/:id', (req, res) => { const m = media.find((x) => x.id === +req.params.id); if (!m) return res.status(404).json({ code: 'rest_post_invalid_id' }); Object.assign(m, req.body); res.json(m); });
   app.get('/wp-json/wp/v2/posts', (req, res) => {
     const want = String(req.query.status || 'publish').split(',');
-    res.json([...wpPosts.values()].filter((p) => want.includes(p.status || 'draft')).map((p) => ({ id: p.id, slug: p.slug, status: p.status || 'draft', link: p.link, date_gmt: p.date_gmt, title: { raw: p.title }, content: { raw: p.content }, meta: p.meta })));
+    res.json([...wpPosts.values()].filter((p) => want.includes(p.status || 'draft')).map((p) => ({ id: p.id, slug: p.slug, status: p.status || 'draft', link: p.link, date_gmt: p.date_gmt, modified_gmt: p.modified_gmt, title: { raw: p.title }, content: { raw: p.content }, meta: p.meta })));
   });
   app.get('/wp-json/wp/v2/posts/:id', (req, res) => (wpPosts.has(+req.params.id) ? res.json({ ...wpPosts.get(+req.params.id), content: { raw: wpPosts.get(+req.params.id).content } }) : res.status(404).json({ code: 'rest_post_invalid_id' })));
   app.post('/wp-json/wp/v2/posts/:id', (req, res) => { if (metaRefused(req, res)) return; if (state.failWrites) return res.status(500).json({ code: 'panne_simulee' }); const p = wpPosts.get(+req.params.id); Object.assign(p, req.body); res.json(p); });

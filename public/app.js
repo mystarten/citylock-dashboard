@@ -410,7 +410,7 @@
   function articleRow(a) {
     const when = a.status === 'programme' ? 'Publication : ' + fmtDateTime(a.scheduledAt) : a.plannedDate && a.status !== 'publie' ? 'Date prévue : ' + fmtDay(a.plannedDate) : '';
     return el('button', { class: 'art-row', type: 'button', onclick: () => go('article', a.id) },
-      el('div', { class: 'grow' }, el('div', { class: 't' }, a.title), el('div', { class: 'm' }, a.keyword + (a.city ? ' à ' + a.city : '') + ' · ' + a.check.words + ' mots' + (when ? ' · ' + when : ''))),
+      el('div', { class: 'grow' }, el('div', { class: 't' }, a.title), el('div', { class: 'm' }, a.keyword + (a.city ? ' à ' + a.city : '') + ' · ' + a.check.words + ' mots' + (a.createdAt ? ' · Créé le ' + fmtDate(a.createdAt) : '') + (when ? ' · ' + when : ''))),
       a.simulated ? el('span', { class: 'pill' }, 'Démonstration') : null,
       el('span', { class: 'pill ' + a.state.tone }, a.state.label));
   }
@@ -432,7 +432,7 @@
         d.value = a.plannedDate || '';
         d.addEventListener('change', safe(async () => { await api(`/articles/${a.id}/planned`, 'PUT', { plannedDate: d.value }); await refresh(); render(); }));
         return el('div', { class: 'cal-row' },
-          el('button', { class: 'linkish', type: 'button', onclick: () => go('article', a.id) }, el('b', {}, a.title), el('span', { class: 'muted small' }, ` ${a.keyword} · ${a.check.words} mots`)),
+          el('button', { class: 'linkish', type: 'button', onclick: () => go('article', a.id) }, el('b', {}, a.title), el('span', { class: 'muted small' }, ` ${a.keyword} · ${a.check.words} mots${a.createdAt ? ' · créé le ' + fmtDate(a.createdAt) : ''}`)),
           d,
           el('button', { class: 'btn', type: 'button', disabled: !a.plannedDate, onclick: safe(async () => {
             const r = await confirmed(`/articles/${a.id}/schedule`, { date: d.value });
