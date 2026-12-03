@@ -1,6 +1,6 @@
 {
   "name": "citylock-dashboard",
-  "version": "21.0.0",
+  "version": "22.0.0",
   "description": "Tableau de bord interne CityLock : articles SEO et score SEO hebdomadaire",
   "private": true,
   "main": "server.js",

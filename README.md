@@ -105,7 +105,7 @@ Le texte envoyé à l'IA est **uniquement** celui de **Réglages, Rédaction, Pr
 
 ### Changer de modèle d'intelligence artificielle
 
-Réglages, Rédaction, **Modèle** : collez l'identifiant copié depuis openrouter.ai/models (sans espace). **Modèle par défaut : `anthropic/claude-sonnet-5-5`**, utilisé tant que vous n'en avez pas choisi un autre ni défini `OPENROUTER_MODEL` (l'identifiant exact n'a pas pu être vérifié contre OpenRouter depuis l'environnement de développement : le bouton de test le confirme), puis **Tester et activer le modèle**. Le modèle n'est utilisé que si un petit test réussit ; sinon l'ancien est conservé et le message donne la raison (identifiant inconnu, clé refusée, crédit épuisé, délai dépassé). Chaque article garde le nom du modèle qui l'a rédigé.
+Réglages, Rédaction, **Modèle** : collez l'identifiant copié depuis openrouter.ai/models (sans espace). **Modèle par défaut : `anthropic/claude-sonnet-5.5`**, utilisé tant que vous n'en avez pas choisi un autre ni défini `OPENROUTER_MODEL` (l'identifiant exact n'a pas pu être vérifié contre OpenRouter depuis l'environnement de développement : le bouton de test le confirme), puis **Tester et activer le modèle**. Le modèle n'est utilisé que si un petit test réussit ; sinon l'ancien est conservé et le message donne la raison (identifiant inconnu, clé refusée, crédit épuisé, délai dépassé). Chaque article garde le nom du modèle qui l'a rédigé.
 
 ### Modifier un article à la main
 
@@ -142,7 +142,7 @@ Tant que l'extrait n'est pas installé, les articles partent **sans** erreur mai
 
 Sur la fiche d'un article (pas encore publié), la carte **Corriger avec l'IA** : vous écrivez ce qu'il faut changer et où (« raccourcis l'introduction », « ajoute une phrase sur les capteurs dans la section 2 »...), l'IA réécrit l'article et le range à la place de l'ancien. Garde-fous pour le SEO :
 - Elle a **son propre prompt** (Réglages, Rédaction, « Correction par l'IA », modifiable, bouton « Rétablir ») qui lui impose de ne changer que ce qui est demandé et de garder les critères SEO (MOTCLE, 6 à 10 occurrences, 700 à 900 mots, 1 lien externe, 2 liens internes, mots interdits, titre et méta).
-- **Modèle par défaut : `anthropic/claude-haiku-5-5`**, réglable et testé avant activation (Réglages, Rédaction).
+- **Modèle par défaut : `anthropic/claude-haiku-5.5`**, réglable et testé avant activation (Réglages, Rédaction).
 - Le **mot-clé principal ne change jamais**, et l'adresse de la page (slug) d'un article déjà sur le site non plus (le lien ne doit pas casser).
 - Le résultat affiche les **points SEO hors critères avant et après** ; si la correction a dégradé un point, il est nommé en rouge.
 - L'ancien texte est gardé dans l'historique : **« Annuler cette correction »** le restaure (et met le site à jour si l'article y est déjà).
@@ -211,6 +211,29 @@ Réglages, Rédaction, carte « Sauvegarde de mes réglages » : **Télécharger
 ### Contrôle SEO adouci
 
 Le prompt par défaut demande des formes **correctes en français** (« remplacer son alarme X ») et limite la forme exacte du mot-clé à 3 ou 4 fois. Le contrôle compare donc les **mots** du mot-clé (racines : « remplacer » et « remplacement » comptent, le pluriel aussi, les petits mots comme « pour », « le », « quel » sont ignorés), pas la phrase exacte : titre SEO (60 caractères au plus), méta description (120 à 160 caractères acceptés, 130 à 155 conseillés), adresse (60 % des mots), titre, première phrase, H2, et au moins 3 phrases qui reprennent les mots. Il ne signale en rouge la forme exacte que si elle est répétée plus de 8 fois. Un lien externe est attendu (1 ou 2).
+
+### Modèles conseillés (dont ChatGPT) et prix
+
+Réglages, Rédaction, carte « Modèle d'intelligence artificielle » : six modèles conseillés, un clic **teste puis active** le modèle (le modèle actuel est gardé si le test échoue). Identifiants et prix relevés dans le catalogue public d'OpenRouter le **3 décembre 2026** ; le coût par article est une **estimation** (environ 3 000 jetons envoyés, 3 500 écrits, plus la réflexion pour les modèles qui raisonnent).
+
+| Modèle | Identifiant | Prix OpenRouter (entrée / sortie, par million de jetons) | Coût estimé par article |
+|---|---|---|---|
+| Claude Haiku 5.5 | `anthropic/claude-haiku-5.5` | 0,10 $ / 0,50 $ | environ 0,5 centime |
+| ChatGPT 4.1 mini | `openai/gpt-4.1-mini` | 0,40 $ / 1,60 $ | environ 0,7 centime |
+| ChatGPT 5 mini | `openai/gpt-5-mini` | 0,25 $ / 2,00 $ | environ 1 à 2 centimes (réfléchit avant d'écrire) |
+| ChatGPT 4o mini | `openai/gpt-4o-mini` | 0,15 $ / 0,60 $ | environ 0,3 centime |
+| ChatGPT 5 nano | `openai/gpt-5-nano` | 0,05 $ / 0,40 $ | environ 0,3 centime |
+| Claude Sonnet 5.5 | `anthropic/claude-sonnet-5.5` | 2,00 $ / 10,00 $ | environ 5 à 8 centimes |
+
+- **ChatGPT passe par OpenRouter** : la même clé OpenRouter suffit, aucun compte OpenAI à créer.
+- **Identifiants Claude** : OpenRouter écrit `claude-haiku-5.5` avec un **point**. L'outil utilisait `5-5` (avec un tiret), absent du catalogue : c'est corrigé, et l'ancienne écriture saisie ou déjà enregistrée est convertie automatiquement.
+- **Paramètres adaptés** : les modèles qui refusent `temperature` (GPT-5, Claude 5) ne la reçoivent pas ; GPT-4o, limité à 16 384 jetons de réponse, reçoit un plafond de 16 000 au lieu de 32 000.
+- **Qualité** : le prix est vérifié, pas la qualité des articles. Testez 2 ou 3 articles par modèle et comparez (français, respect du prompt, longueur 700 à 900 mots, villes, mots-clés). Les petits modèles écrivent parfois trop court : l'alerte de longueur le signale.
+- Le modèle de **correction par l'IA** (Haiku 5.5 par défaut) se règle à part ; la liste de suggestions est la même.
+
+### Villes dans l'ordre alphabétique
+
+La liste des 49 communes est triée par ordre alphabétique (accents, majuscules et ponctuation ignorés) : de Argenteuil à Ville-d'Avray.
 
 ### Délai d'attente
 

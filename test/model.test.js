@@ -91,8 +91,8 @@ test('changement de modèle : testé avant activation, modèle actuel conservé 
     delete process.env.OPENROUTER_MODEL;
     await wait();
     const none = (await call('POST', '/api/ai/model', { model: '' })).json;
-    assert.deepStrictEqual([none.ok, none.active], [true, 'anthropic/claude-sonnet-5-5']); // sans modèle du serveur : Sonnet 5.5 par défaut
-    assert.strictEqual(ai.DEFAULT_MODEL, 'anthropic/claude-sonnet-5-5');
+    assert.deepStrictEqual([none.ok, none.active], [true, 'anthropic/claude-sonnet-5.5']); // sans modèle du serveur : Sonnet 5.5 par défaut
+    assert.strictEqual(ai.DEFAULT_MODEL, 'anthropic/claude-sonnet-5.5');
     process.env.OPENROUTER_MODEL = 'env/modele';
 
     // 6. format invalide : refusé avant tout appel ; la sauvegarde des réglages ne peut pas contourner le test
@@ -124,16 +124,16 @@ test('chaque article généré porte le nom du modèle qui l\'a rédigé', async
     Object.assign(process.env, { SIMULATE: 'false', WRITE_COOLDOWN_MS: '0', OPENROUTER_BASE_URL: `http://127.0.0.1:${or.address().port}`, OPENROUTER_MODEL: 'env/modele' });
     secrets.set('openrouterKey', 'cle-test-or-0000');
     store.saveArticles([]);
-    const st = store.getSettings(); st.aiModel = 'anthropic/claude-haiku-5-5'; store.saveSettings(st);
+    const st = store.getSettings(); st.aiModel = 'anthropic/claude-haiku-5.5'; store.saveSettings(st);
     const t = await call('POST', '/api/write/one', { keyword: 'serrure' });
-    assert.strictEqual(t.json.article.modelUsed, 'anthropic/claude-haiku-5-5');
+    assert.strictEqual(t.json.article.modelUsed, 'anthropic/claude-haiku-5.5');
     const kept = t.json.article;
-    assert.strictEqual((await call('GET', `/api/articles/${kept.id}`)).json.modelUsed, 'anthropic/claude-haiku-5-5');
+    assert.strictEqual((await call('GET', `/api/articles/${kept.id}`)).json.modelUsed, 'anthropic/claude-haiku-5.5');
     // le modèle change : l'ancien article garde SON modèle, le nouveau porte le nouveau
     const s2 = store.getSettings(); s2.aiModel = ''; store.saveSettings(s2);
     const t2 = await call('POST', '/api/write/one', { keyword: 'serrure 2' });
     assert.strictEqual(t2.json.article.modelUsed, 'env/modele');
-    assert.strictEqual((await call('GET', `/api/articles/${kept.id}`)).json.modelUsed, 'anthropic/claude-haiku-5-5');
+    assert.strictEqual((await call('GET', `/api/articles/${kept.id}`)).json.modelUsed, 'anthropic/claude-haiku-5.5');
     // en démonstration : marqué comme tel
     await call('PUT', '/api/settings', { simulate: true });
     assert.strictEqual((await call('POST', '/api/write/one', { keyword: 'démo' })).json.article.modelUsed, 'démonstration');

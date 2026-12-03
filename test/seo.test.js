@@ -148,12 +148,12 @@ test('correction par l\'IA : consigne, modèle Haiku par défaut, historique, re
     const e = await call('POST', `/api/articles/${a.id}/ai-edit`, { instruction: 'Raccourcis l\'introduction et ajoute une phrase sur les capteurs.' });
     assert.strictEqual(e.status, 200, JSON.stringify(e.json));
     const req = orState.requests[n0];
-    assert.strictEqual(req.model, 'anthropic/claude-haiku-5-5');                       // Haiku par défaut pour la correction
+    assert.strictEqual(req.model, 'anthropic/claude-haiku-5.5');                       // Haiku par défaut pour la correction
     assert.strictEqual(req.messages[0].content, store.getSettings().editPrompt.trim());  // le prompt de correction des réglages, rien d'ajouté
     assert.ok(req.messages[1].content.includes('MOTCLE : alarme maison') && req.messages[1].content.includes('Raccourcis l\'introduction') && req.messages[1].content.includes('Titre initial'));
     assert.ok(req.max_tokens >= 32000);
     assert.ok(req.messages[0].content.includes('Exactement un lien externe') && req.messages[0].content.includes('La forme exacte de MOTCLE'), 'le prompt de correction garde les critères SEO');
-    assert.strictEqual(e.json.model, 'anthropic/claude-haiku-5-5');
+    assert.strictEqual(e.json.model, 'anthropic/claude-haiku-5.5');
     assert.ok(e.json.article.title.startsWith('Titre généré'));
     assert.strictEqual(e.json.article.keyword, 'alarme maison');                       // le mot-clé ne change jamais
     assert.strictEqual(e.json.article.slug, 'alarme-maison-guide');                    // l'adresse d'un article déjà sur le site ne change pas
@@ -187,7 +187,7 @@ test('correction par l\'IA : consigne, modèle Haiku par défaut, historique, re
     assert.deepStrictEqual(ok.json.editPromptProblems, []);
     assert.strictEqual((await call('PUT', '/api/settings', { editPrompt: 'Prompt sans le format demandé du tout. '.repeat(4) })).json.editPromptProblems.length, 3);
     const defs = (await call('GET', '/api/ai/defaults')).json;
-    assert.deepStrictEqual([defs.activeEditModel, defs.editPrompt.includes('FORMAT DE RÉPONSE')], ['anthropic/claude-haiku-5-5', true]);
+    assert.deepStrictEqual([defs.activeEditModel, defs.editPrompt.includes('FORMAT DE RÉPONSE')], ['anthropic/claude-haiku-5.5', true]);
     await new Promise((x) => setTimeout(x, 2100));
     const m = await call('POST', '/api/ai/model', { model: 'autre/modele-correction', target: 'edit' });
     assert.deepStrictEqual([m.json.ok, store.getSettings().editModel, store.getSettings().aiModel], [true, 'autre/modele-correction', 'test/modele']);
@@ -471,4 +471,38 @@ test('contrôle SEO adouci : formes correctes en français acceptées (remplacer
   assert.strictEqual(seo.analyze(stuffed, { slug: 'x', meta, content: stuffed.htmlContent }, 'https://citylock.fr').items.find((i) => i.id === 'occurrences').ok, false);
   const none = { ...a, title: 'Guide complet', htmlContent: '<p>Texte sans rien.</p>' };
   assert.strictEqual(seo.analyze(none, { slug: 'guide', meta, content: none.htmlContent }, 'https://citylock.fr').items.find((i) => i.id === 'occurrences').ok, false);
+});
+
+test('modèles : identifiants OpenRouter corrigés, ChatGPT pris en charge, villes en ordre alphabétique', async () => {
+  const models = require('../lib/models');
+  // ancienne écriture avec tiret -> écriture du catalogue (avec point), y compris pour un réglage déjà enregistré
+  assert.strictEqual(models.normalizeModelId('anthropic/claude-haiku-5-5'), 'anthropic/claude-haiku-5.5');
+  assert.strictEqual(models.normalizeModelId('anthropic/claude-sonnet-5-5:batch'), 'anthropic/claude-sonnet-5.5:batch');
+  assert.strictEqual(models.normalizeModelId('openai/gpt-5-mini'), 'openai/gpt-5-mini');
+  assert.strictEqual(models.normalizeModelId('anthropic/claude-haiku-4.5'), 'anthropic/claude-haiku-4.5');
+  assert.deepStrictEqual([ai.effectiveModel({ aiModel: 'anthropic/claude-haiku-5-5' }), ai.DEFAULT_MODEL, ai.DEFAULT_EDIT_MODEL], ['anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5']);
+  // paramètres selon le modèle : pas de température pour GPT-5 et Claude 5, plafond de réponse réduit pour GPT-4o
+  assert.deepStrictEqual(['openai/gpt-5-mini', 'openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'anthropic/claude-haiku-5.5'].map(models.supportsTemperature), [false, true, true, false]);
+  assert.deepStrictEqual([models.maxTokensFor('openai/gpt-4o-mini', 32000), models.maxTokensFor('openai/gpt-4.1-mini', 32000)], [16000, 32000]);
+  // modèles conseillés : ChatGPT 4.1 mini, 5 mini, 4o mini, 5 nano ; chacun avec son prix estimé
+  const ids = models.PRESETS.map((p) => p.id);
+  for (const id of ['openai/gpt-4.1-mini', 'openai/gpt-5-mini', 'openai/gpt-4o-mini', 'openai/gpt-5-nano', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5']) assert.ok(ids.includes(id), id);
+  assert.ok(models.PRESETS.every((p) => p.cost && p.note && p.label && ai.MODEL_PATTERN.test(p.id)));
+  // les villes sont dans l'ordre alphabétique (accents et majuscules ignorés)
+  const names = require('../lib/places').PLACES.map((p) => p.name);
+  const sorted = [...names].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base', ignorePunctuation: true }));
+  assert.deepStrictEqual(names, sorted);
+  assert.deepStrictEqual([names[0], names.length], ['Argenteuil', 49]);
+
+  // requête réellement envoyée : GPT-5 sans température, GPT-4o plafonné, Claude 5 sans température, GPT-4.1 avec
+  const http = require('http');
+  const seen = [];
+  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { seen.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'OK' } }] })); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const saved = { ...process.env };
+  try {
+    Object.assign(process.env, { SIMULATE: 'false', OPENROUTER_BASE_URL: `http://127.0.0.1:${srv.address().port}`, OPENROUTER_API_KEY: 'cle-test-0000' });
+    for (const m of ['openai/gpt-5-mini', 'openai/gpt-4.1-mini', 'anthropic/claude-haiku-5-5']) await ai.testModel({}, m);
+    assert.deepStrictEqual(seen.map((x) => [x.model, 'temperature' in x]), [['openai/gpt-5-mini', false], ['openai/gpt-4.1-mini', true], ['anthropic/claude-haiku-5.5', false]]);
+  } finally { Object.assign(process.env, saved); process.env.SIMULATE = 'true'; delete process.env.OPENROUTER_BASE_URL; srv.close(); }
 });

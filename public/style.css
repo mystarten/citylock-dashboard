@@ -363,3 +363,10 @@ input[type=number]:focus { border-color: var(--accent); outline: 3px solid var(-
 .act-details ul.del-list li { text-decoration: line-through; }
 @media (max-width: 720px) { .act-row { grid-template-columns: 1fr; gap: 4px; } }
 .row select { flex: 1 1 200px; width: auto; min-width: 0; }
+
+/* Modèles conseillés */
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin: 10px 0 16px; }
+.preset { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--bg); }
+.preset.on { border-color: var(--accent); background: var(--accent-soft); }
+.preset code { overflow-wrap: anywhere; color: var(--muted); }
+.preset .btn { margin-top: auto; }

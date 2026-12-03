@@ -1147,7 +1147,7 @@
     const ewarn = el('div', {});
     const eupd = () => { const v = eprompt.value; const pr = []; if (!/json/i.test(v)) pr.push('Le mot « JSON » n\'apparaît pas.'); for (const k of ['title', 'htmlContent']) if (!v.includes(k)) pr.push(`La clé « ${k} » n'apparaît pas dans le format de réponse.`); ewarn.replaceChildren(...(pr.length ? [el('div', { class: 'alert mt' }, el('b', {}, 'À corriger : '), pr.join(' '))] : [])); };
     eprompt.addEventListener('input', eupd); eupd();
-    const emodel = el('input', { type: 'text', id: 'emodel', maxlength: 99, value: s.editModel || '', placeholder: 'Par défaut : ' + D.activeEditModel, autocomplete: 'off', spellcheck: 'false' });
+    const emodel = el('input', { type: 'text', id: 'emodel', maxlength: 99, list: 'model-presets', value: s.editModel || '', placeholder: 'Par défaut : ' + D.activeEditModel, autocomplete: 'off', spellcheck: 'false' });
     const editCard = el('div', { class: 'card' }, el('h2', {}, 'Correction par l\'IA'),
       el('p', { class: 'muted' }, 'Sur chaque article, vous pouvez dire à l\'IA quoi changer. Elle utilise son propre modèle (Haiku par défaut, plus rapide et moins cher) et son propre prompt, qui lui demande de garder le SEO.'),
       el('div', { class: 'model-now' }, 'Correction faite avec : ', el('b', {}, D.activeEditModel)),
@@ -1165,7 +1165,8 @@
       msgBox('eprompt'));
 
     // Modèle
-    const model = el('input', { type: 'text', id: 'model', maxlength: 99, value: s.aiModel || '', placeholder: D.envModel ? 'Par défaut : ' + D.envModel : 'Exemple : anthropic/claude-haiku-5-5', autocomplete: 'off', spellcheck: 'false' });
+    const model = el('input', { type: 'text', id: 'model', maxlength: 99, list: 'model-presets', value: s.aiModel || '', placeholder: D.envModel ? 'Par défaut : ' + D.envModel : 'Exemple : openai/gpt-4.1-mini', autocomplete: 'off', spellcheck: 'false' });
+    const presetList = el('datalist', { id: 'model-presets' }, (D.presets || []).map((x) => el('option', { value: x.id }, x.label)));
     const activate = async (value) => {
       setMsg('model', 'ko', 'Test en cours (quelques secondes)...'); render();
       try { const r = await api('/ai/model', 'POST', { model: value }); setMsg('model', r.ok ? 'ok' : 'ko', r.message); } catch (e) { setMsg('model', 'ko', e.message); }
@@ -1174,7 +1175,13 @@
     const modelCard = el('div', { class: 'card' }, el('h2', {}, 'Modèle d\'intelligence artificielle'),
       el('p', { class: 'muted' }, 'C\'est ce modèle qui rédige vos articles. Un nouveau modèle est testé avant d\'être utilisé : s\'il ne répond pas, l\'actuel est conservé.'),
       el('div', { class: 'model-now' }, 'Rédigé avec : ', el('b', {}, D.activeModel || 'aucun modèle choisi'), D.activeModel && !s.aiModel ? el('span', { class: 'muted small' }, ' (modèle du serveur)') : null),
-      el('label', { for: 'model' }, 'Identifiant du modèle'), model,
+      el('p', { class: 'small' }, el('b', {}, 'Modèles conseillés'), ' : un clic teste le modèle puis l\'active. Le coût est une estimation par article (prix OpenRouter du 3 décembre 2026).'),
+      el('div', { class: 'presets' }, (D.presets || []).map((x) => el('div', { class: 'preset' + (D.activeModel === x.id ? ' on' : '') },
+        el('div', { class: 'row-between' }, el('b', {}, x.label), el('span', { class: 'pill' + (/ChatGPT/.test(x.tag) ? ' warn' : x.tag === 'Le moins cher' ? ' ok' : '') }, x.tag)),
+        el('div', { class: 'muted small' }, x.cost + ' · ' + x.note),
+        el('code', { class: 'small' }, x.id),
+        el('button', { class: 'btn' + (D.activeModel === x.id ? '' : ' primary'), type: 'button', disabled: D.activeModel === x.id, onclick: safe(() => { model.value = x.id; return activate(x.id); }) }, D.activeModel === x.id ? 'Modèle actuel' : 'Tester et utiliser')))),
+      el('label', { for: 'model' }, 'Ou un autre identifiant de modèle'), model, presetList,
       hint('Copiez l\'identifiant exact depuis openrouter.ai/models. Vide = modèle du serveur.'),
       el('div', { class: 'row btn-row' }, el('button', { class: 'btn primary', type: 'button', onclick: safe(() => activate(model.value)) }, 'Tester et activer le modèle'),
         D.previousModel ? el('button', { class: 'btn', type: 'button', onclick: safe(() => activate(D.previousModel)) }, `Revenir au modèle précédent (${D.previousModel})`) : null),

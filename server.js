@@ -307,7 +307,7 @@ app.post('/api/settings/import', express.json({ limit: '2mb' }), wrap((req, res)
 
 app.get('/api/ai/defaults', (req, res) => {
   const set = store.getSettings();
-  res.json({ systemPrompt: ai.DEFAULT_RULES, maxLength: ai.MAX_RULES_LENGTH, minWords: rules.MIN_WORDS, maxWords: rules.MAX_WORDS, envModel: process.env.OPENROUTER_MODEL || '', activeModel: ai.effectiveModel(set), previousModel: set.aiModelPrevious || '', editPrompt: ai.DEFAULT_EDIT_RULES, activeEditModel: ai.editModelOf(set) });
+  res.json({ systemPrompt: ai.DEFAULT_RULES, maxLength: ai.MAX_RULES_LENGTH, minWords: rules.MIN_WORDS, maxWords: rules.MAX_WORDS, envModel: process.env.OPENROUTER_MODEL || '', activeModel: ai.effectiveModel(set), previousModel: set.aiModelPrevious || '', editPrompt: ai.DEFAULT_EDIT_RULES, activeEditModel: ai.editModelOf(set), presets: ai.models.PRESETS });
 });
 
 let lastAiTest = 0;
@@ -323,8 +323,8 @@ app.post('/api/ai/test', wrap(async (req, res) => {
 app.post('/api/ai/model', wrap(async (req, res) => {
   const b = req.body || {};
   if (typeof b.model !== 'string') throw fail(400, 'Modèle invalide.');
-  const candidate = b.model.trim();
-  if (candidate && !ai.MODEL_PATTERN.test(candidate)) throw fail(400, 'Identifiant de modèle invalide. Copiez-le tel quel depuis openrouter.ai/models (exemple : anthropic/claude-haiku-5-5), sans espace.');
+  const candidate = ai.models.normalizeModelId(b.model);
+  if (candidate && !ai.MODEL_PATTERN.test(candidate)) throw fail(400, 'Identifiant de modèle invalide. Copiez-le tel quel depuis openrouter.ai/models (exemple : openai/gpt-4.1-mini), sans espace.');
   const s = store.getSettings();
   const forEdit = b.target === 'edit'; // modèle de la correction par l'IA (sinon : modèle de rédaction)
   const current = forEdit ? ai.editModelOf(s) : ai.effectiveModel(s);

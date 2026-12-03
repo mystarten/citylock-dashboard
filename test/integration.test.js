@@ -237,9 +237,9 @@ test('OpenRouter : le modèle et le prompt des réglages sont utilisés tels que
     const topic = { keyword: 'alarme', city: 'Chatou' };
     const prompt = 'MES CONSIGNES A MOI. Réponds en JSON avec title et htmlContent. '.repeat(3);
 
-    await ai.generateArticle(topic, { brandName: 'CITYLOCK', zone: 'Chatou', aiModel: 'anthropic/claude-haiku-5-5', systemPrompt: prompt });
+    await ai.generateArticle(topic, { brandName: 'CITYLOCK', zone: 'Chatou', aiModel: 'anthropic/claude-haiku-5.5', systemPrompt: prompt });
     const req = seen.pop();
-    assert.strictEqual(req.j.model, 'anthropic/claude-haiku-5-5');                    // modèle des réglages
+    assert.strictEqual(req.j.model, 'anthropic/claude-haiku-5.5');                    // modèle des réglages
     assert.strictEqual(req.j.messages[0].content, prompt.trim());                     // le prompt des réglages, rien d'ajouté ni de retiré
     assert.strictEqual(req.auth, 'Bearer sk-or-test-1234567890');
 
