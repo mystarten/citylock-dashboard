@@ -82,8 +82,8 @@ test('journal : prompts avec le détail, articles, réglages, clés sans valeurs
 
     // version
     const v = (await log()).version;
-    assert.deepStrictEqual([v.label, v.version], ['v22', '22.0.0']);
-    assert.ok(v.changelog.length >= 5 && v.changelog[0].v === 22);
+    assert.deepStrictEqual([v.label, v.version], ['v24', '24.0.0']);
+    assert.ok(v.changelog.length >= 5 && v.changelog[0].v === 24);
 
     // prompt : ce qui est ajouté et retiré, qui, et combien de caractères
     const cur = (await mats.call('GET', '/api/settings')).json.systemPrompt;

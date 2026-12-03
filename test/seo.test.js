@@ -506,3 +506,25 @@ test('modèles : identifiants OpenRouter corrigés, ChatGPT pris en charge, vill
     assert.deepStrictEqual(seen.map((x) => [x.model, 'temperature' in x]), [['openai/gpt-5-mini', false], ['openai/gpt-4.1-mini', true], ['anthropic/claude-haiku-5.5', false]]);
   } finally { Object.assign(process.env, saved); process.env.SIMULATE = 'true'; delete process.env.OPENROUTER_BASE_URL; srv.close(); }
 });
+
+test('prompt par défaut : retours de Laurent (titres variés, pas de formules creuses, réponse directe, infos sûres, mot-clé dans la première phrase)', () => {
+  const p = require('../lib/defaultRules');
+  // 1. titres : au plus la moitié en question, les autres précis
+  assert.ok(p.includes('au plus la moitié sont des questions') && p.includes('Les étapes pour remplacer son alarme X') && p.includes('« Est-ce que X est bien ? »'));
+  // 2. formules creuses interdites
+  for (const f of ['agissez sereinement', 'n\'hésitez pas à', 'en conclusion', 'il est important de noter']) assert.ok(p.includes('« ' + f + ' »'), f);
+  // 3. réponse directe, exemple ou étape concrète
+  assert.ok(p.includes('répond directement à son titre dès la première phrase') && p.includes('un exemple ou une étape concrète'));
+  // 4. infos techniques incertaines : retirées ou signalées
+  assert.ok(p.includes('Si tu n\'es pas sûr d\'une information technique') && p.includes('ajoute-la dans faitsAVerifier') && p.includes('aucune information sans rapport'));
+  // 5. mot-clé dans la première phrase (Yoast), forme exacte autorisée 3 à 5 fois
+  assert.ok(p.includes('contient obligatoirement les mots de MOTCLE (Yoast le vérifie à chaque fois)') && p.includes('3 à 5 fois') && p.includes('dans la première phrase de l\'introduction si la grammaire le permet'));
+  assert.ok(p.includes('mots de MOTCLE dans la première phrase'));
+  assert.ok(!p.includes('y compris la première phrase de l\'introduction et les H2'), 'ancienne règle retirée');
+  // les règles sont numérotées sans trou ni doublon
+  const nums = [...p.slice(p.indexOf('RÈGLES DE CONTENU'), p.indexOf('CRITÈRES SEO')).matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
+  assert.deepStrictEqual(nums, Array.from({ length: nums.length }, (_, i) => i + 1));
+  assert.ok(p.length < ai.MAX_RULES_LENGTH && ai.promptProblems(p).length === 0);
+  const edit = require('../lib/defaultEditRules');
+  assert.ok(edit.includes('Aucune formule creuse') && edit.includes('garde les mots de MOTCLE dans sa première phrase'));
+});

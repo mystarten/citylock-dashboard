@@ -212,6 +212,17 @@ Réglages, Rédaction, carte « Sauvegarde de mes réglages » : **Télécharger
 
 Le prompt par défaut demande des formes **correctes en français** (« remplacer son alarme X ») et limite la forme exacte du mot-clé à 3 ou 4 fois. Le contrôle compare donc les **mots** du mot-clé (racines : « remplacer » et « remplacement » comptent, le pluriel aussi, les petits mots comme « pour », « le », « quel » sont ignorés), pas la phrase exacte : titre SEO (60 caractères au plus), méta description (120 à 160 caractères acceptés, 130 à 155 conseillés), adresse (60 % des mots), titre, première phrase, H2, et au moins 3 phrases qui reprennent les mots. Il ne signale en rouge la forme exacte que si elle est répétée plus de 8 fois. Un lien externe est attendu (1 ou 2).
 
+### Retours de Laurent sur la qualité des articles (prompt par défaut)
+
+Constat : phrases trop basiques (« Est-ce que l'alarme sans abonnement est bien ? »), formules creuses (« agissez sereinement »), informations fausses ou hors sujet. Le prompt par défaut impose maintenant :
+- **Titres variés** : au plus la moitié des H2 sont des questions ; les autres sont des titres précis qui annoncent une information concrète. Les questions génériques sont déconseillées.
+- **Formules creuses interdites** : « agissez sereinement », « n'hésitez pas à », « en conclusion », « dans un monde où », « il est important de noter », « de nos jours », « plus que jamais », et toute phrase de remplissage en fin de section.
+- **Réponse directe** : chaque section répond à son titre dès la première phrase, puis donne un exemple ou une étape concrète.
+- **Informations sûres** : une information technique incertaine sur le matériel est omise, ou écrite avec prudence et ajoutée à « faits à vérifier » ; aucune information sans rapport avec la requête.
+- **Mot-clé dans la première phrase** (demande de Laurent, Yoast le vérifie) : la première phrase contient obligatoirement les mots du mot-clé, sous la forme exacte si elle reste correcte, sinon sous une forme correcte. La forme exacte est autorisée 3 à 5 fois dans l'article.
+- **Limite** : un prompt n'empêche pas un petit modèle d'écrire pauvrement ni de se tromper ; le choix du modèle (Réglages, Rédaction) reste le levier principal, et la relecture reste indispensable. Seul un vrai modèle montrera si ces règles sont suivies.
+- Pour appliquer le nouveau prompt à un prompt déjà enregistré : « Rétablir le texte d'origine » (télécharger d'abord une sauvegarde des réglages). Le prompt de correction par l'IA a aussi été complété.
+
 ### Modèles conseillés (dont ChatGPT) et prix
 
 Réglages, Rédaction, carte « Modèle d'intelligence artificielle » : huit modèles conseillés, un clic **teste puis active** le modèle (le modèle actuel est gardé si le test échoue). Identifiants et prix relevés dans le catalogue public d'OpenRouter le **3 décembre 2026** ; le coût par article est une **estimation** (environ 3 000 jetons envoyés, 3 500 écrits, plus la réflexion pour les modèles qui raisonnent).
