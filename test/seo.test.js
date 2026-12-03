@@ -20,7 +20,7 @@ const wp = require('../lib/wp');
 const server = require('../server');
 
 const good = (kw) => `<p>Votre ${kw} compte. Suite du texte.</p><h2>Quelle ${kw} choisir ?</h2><h2>Comment poser une ${kw} ?</h2><h2>Autre question</h2>` +
-  `<p>${Array.from({ length: 5 }, () => kw).join(' et ')} <a href="/choisir-alarme-sans-abonnement/systeme-dalarme-sans-abonnement/">alarme sans abonnement</a> <a href="/choisir-alarme-sans-abonnement/systeme-dalarme-avec-abonnement/">alarme avec abonnement</a> <a href="https://ajax.systems/">Ajax Systems</a></p>`;
+  `<p>La ${kw} se prépare. Une ${kw} se compare. Votre ${kw} protège. ${Array.from({ length: 2 }, () => kw).join(' et ')} <a href="/choisir-alarme-sans-abonnement/systeme-dalarme-sans-abonnement/">alarme sans abonnement</a> <a href="/choisir-alarme-sans-abonnement/systeme-dalarme-avec-abonnement/">alarme avec abonnement</a> <a href="https://ajax.systems/">Ajax Systems</a></p>`;
 
 test('contrôle SEO : tout bon, puis chaque défaut signalé en rouge', () => {
   const kw = 'alarme maison';
@@ -409,9 +409,9 @@ test('mot-clé avec lieu : phrases en français correct, forme corrigée dans le
 
 test('consignes facultatives d\'un article : ajoutées à la demande, sans pouvoir remplacer le format, et gardées sur l\'article', async () => {
   const u = ai.buildUserPrompt({ keyword: 'alarme maison', city: '', instructions: 'Explique la résiliation du contrat Verisure.' }, { brandName: 'C', zone: 'Z' }, []);
-  assert.ok(u.includes('Consignes de l\'utilisateur pour cet article') && u.includes('Explique la résiliation du contrat Verisure.') && u.includes('ne remplacent ni le format JSON'));
+  assert.ok(u.includes('CONSIGNES SUPPLÉMENTAIRES DE L\'UTILISATEUR') && u.includes('Explique la résiliation du contrat Verisure.') && u.includes('RAPPEL PRIORITAIRE') && u.includes('le format JSON'));
   const plain = ai.buildUserPrompt({ keyword: 'alarme maison', city: '' }, { brandName: 'C', zone: 'Z' }, []);
-  assert.ok(!plain.includes('Consignes de l\'utilisateur'));
+  assert.ok(!plain.includes('CONSIGNES SUPPLÉMENTAIRES') && !plain.includes('RAPPEL PRIORITAIRE'));
   const r = await setupReal(server);
   const { call, fake } = r;
   try {
@@ -419,8 +419,8 @@ test('consignes facultatives d\'un article : ajoutées à la demande, sans pouvo
     assert.strictEqual(o.status, 200, JSON.stringify(o.json));
     assert.strictEqual(o.json.article.briefing, 'Parle des voisins.script>x/script>'.replace('script>x/script>', 'scriptx/script'), o.json.article.briefing);
     assert.ok(r.orState.requests.at(-1).messages[1].content.includes('Parle des voisins'), 'les consignes partent à l\'IA');
-    const long = await call('POST', '/api/write/one', { keyword: 'alarme cave', instructions: 'x'.repeat(2000) });
-    assert.strictEqual(long.json.article.briefing.length, 1000);
+    const long = await call('POST', '/api/write/one', { keyword: 'alarme cave', instructions: 'x'.repeat(9000) });
+    assert.strictEqual(long.json.article.briefing.length, 8000, 'limite des consignes : 8 000 caractères');
     const again = await call('POST', `/api/articles/${o.json.article.id}/regenerate`, {});
     assert.strictEqual(again.status, 200, JSON.stringify(again.json));
     assert.ok(r.orState.requests.at(-1).messages[1].content.includes('Parle des voisins'), 'la régénération garde les consignes');
@@ -461,7 +461,7 @@ test('sauvegarde des réglages : export sans clés, restauration validée', asyn
 test('contrôle SEO adouci : formes correctes en français acceptées (remplacer / remplacement), forme exacte limitée', () => {
   const seo = require('../lib/seoCheck');
   const kw = 'quel remplacement pour alarme Verisure';
-  const html = '<p>Remplacer son alarme Verisure demande réflexion. Suite du texte.</p><h2>Comment remplacer son alarme Verisure ?</h2><h2>Quel remplacement alarme Verisure : les options ?</h2><h2>Que prévoir ?</h2><p>Le remplacement d\'une alarme Verisure se prépare. Une alarme Verisure vieillit. <a href="/x/">a</a> <a href="/y/">b</a> <a href="https://ajax.systems/">Ajax</a></p>';
+  const html = '<p>Remplacer son alarme Verisure demande réflexion. Suite du texte.</p><h2>Comment remplacer son alarme Verisure ?</h2><h2>Quel remplacement alarme Verisure : les options ?</h2><h2>Que prévoir ?</h2><p>Le remplacement d\'une alarme Verisure se prépare. Une alarme Verisure vieillit. Changer son alarme Verisure demande du temps. La alarme Verisure se compare. Votre alarme Verisure se renouvelle. Une alarme Verisure se remplace. <a href="/x/">a</a> <a href="/y/">b</a> <a href="https://ajax.systems/">Ajax</a></p>';
   const a = { title: 'Quel remplacement pour alarme Verisure : les options', keyword: kw, focusKeyphrase: kw, htmlContent: html };
   const meta = { _yoast_wpseo_focuskw: kw, _yoast_wpseo_title: 'Remplacement de votre alarme Verisure %%sep%% %%sitename%%', _yoast_wpseo_metadesc: 'Remplacement de votre alarme Verisure sans abonnement : comparez vos options calmement, puis appelez-nous au 06 56 69 60 05 ou demandez un devis.' };
   const r = seo.analyze(a, { slug: 'remplacement-alarme-verisure', meta, content: html }, 'https://citylock.fr');
@@ -509,22 +509,120 @@ test('modèles : identifiants OpenRouter corrigés, ChatGPT pris en charge, vill
 
 test('prompt par défaut : retours de Laurent (titres variés, pas de formules creuses, réponse directe, infos sûres, mot-clé dans la première phrase)', () => {
   const p = require('../lib/defaultRules');
-  // 1. titres : au plus la moitié en question, les autres précis
+  // titres : au plus la moitié en question, les autres précis
   assert.ok(p.includes('au plus la moitié sont des questions') && p.includes('Les étapes pour remplacer son alarme X') && p.includes('« Est-ce que X est bien ? »'));
-  // 2. formules creuses interdites
+  // formules creuses et vocabulaire de bien-être interdits
   for (const f of ['agissez sereinement', 'n\'hésitez pas à', 'en conclusion', 'il est important de noter']) assert.ok(p.includes('« ' + f + ' »'), f);
-  // 3. réponse directe, exemple ou étape concrète
+  for (const f of ['calme', 'calmement', 'serein', 'sérénité', 'détendu', 'tranquille', 'sans pression']) assert.ok(p.includes('« ' + f + ' »'), f);
+  assert.ok(!/comparer calmement|phrase sans pression/.test(p), 'les formules de bien-être ne sont plus demandées par le prompt lui-même');
+  // réponse directe, informations sûres, hors-sujet
   assert.ok(p.includes('répond directement à son titre dès la première phrase') && p.includes('un exemple ou une étape concrète'));
-  // 4. infos techniques incertaines : retirées ou signalées
   assert.ok(p.includes('Si tu n\'es pas sûr d\'une information technique') && p.includes('ajoute-la dans faitsAVerifier') && p.includes('aucune information sans rapport'));
-  // 5. mot-clé dans la première phrase (Yoast), forme exacte autorisée 3 à 5 fois
-  assert.ok(p.includes('contient obligatoirement les mots de MOTCLE (Yoast le vérifie à chaque fois)') && p.includes('3 à 5 fois') && p.includes('dans la première phrase de l\'introduction si la grammaire le permet'));
-  assert.ok(p.includes('mots de MOTCLE dans la première phrase'));
+  // mot-clé : TOUS les mots dans la première phrase, au moins 8 passages, forme exacte 4 à 6 fois
+  assert.ok(p.includes('contient obligatoirement TOUS les mots de MOTCLE, jamais seulement une partie') && p.includes('au moins 8 fois') && p.includes('4 à 6 fois'));
   assert.ok(!p.includes('y compris la première phrase de l\'introduction et les H2'), 'ancienne règle retirée');
+  // coût : 50 € par mois, 3 000 € sur 5 ans, économies potentielles, seul prix citable
+  assert.ok(p.includes('50 € par mois, soit 3 000 € sur 5 ans') && p.includes('C\'est le seul prix que tu peux citer') && p.includes('économies potentielles') && p.includes('sans mensualités'));
+  // contrôle de l'alarme, pas pilotage
+  assert.ok(p.includes('on parle du contrôle de l\'alarme') && p.includes('jamais de pilotage'));
+  // Citylock choisit le matériel : pas de renvoi vers le site Ajax ; pas d'aide immédiate ; un seul appel à l'action
+  assert.ok(p.includes('Ne renvoie jamais le lecteur vers le site d\'Ajax Systems') && p.includes('Pour découvrir le matériel proposé par le fabricant') && p.includes('centre d\'aide téléphonique') && p.includes('Aucune proposition d\'aide immédiate'));
+  // style naturel, exemple à imiter, articles qui se suivent
+  assert.ok(p.includes('Français naturel et fluide') && p.includes('Ton à imiter, sans le recopier') && p.includes('vous évite de payer chaque mois') && p.includes('Les articles s\'affichent les uns après les autres'));
   // les règles sont numérotées sans trou ni doublon
   const nums = [...p.slice(p.indexOf('RÈGLES DE CONTENU'), p.indexOf('CRITÈRES SEO')).matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
   assert.deepStrictEqual(nums, Array.from({ length: nums.length }, (_, i) => i + 1));
   assert.ok(p.length < ai.MAX_RULES_LENGTH && ai.promptProblems(p).length === 0);
   const edit = require('../lib/defaultEditRules');
-  assert.ok(edit.includes('Aucune formule creuse') && edit.includes('garde les mots de MOTCLE dans sa première phrase'));
+  assert.ok(edit.includes('Aucune formule creuse ni mot de bien-être') && edit.includes('jamais de pilotage') && edit.includes('Ne propose aucune aide immédiate') && edit.includes('garde les mots de MOTCLE dans sa première phrase'));
+});
+
+// --- Documents joints et consignes longues ---
+function makeZip(entries) {
+  const zlib = require('zlib'); const locals = [], centrals = []; let off = 0;
+  for (const [name, data] of entries) {
+    const comp = zlib.deflateRawSync(data), nb = Buffer.from(name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(nb.length, 26);
+    locals.push(lh, nb, comp);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(off, 42);
+    centrals.push(ch, nb); off += 30 + nb.length + comp.length;
+  }
+  const cd = Buffer.concat(centrals), eocd = Buffer.alloc(22); eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10); eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(off, 16);
+  return Buffer.concat([...locals, cd, eocd]);
+}
+const docx = (paras) => makeZip([['[Content_Types].xml', Buffer.from('<Types/>')], ['word/document.xml', Buffer.from('<w:document><w:body>' + paras.map((p) => `<w:p><w:r><w:t>${p}</w:t></w:r></w:p>`).join('') + '</w:body></w:document>')]]);
+
+test('fichiers joints : texte extrait de .txt, .md, .csv, .html et Word ; PDF, binaire, vide et format inconnu refusés', () => {
+  const docs = require('../lib/docs');
+  assert.strictEqual(docs.extractText('note.txt', Buffer.from('Abonnement moyen : 50 € par mois.\n\n\n\nSuite.')).text, 'Abonnement moyen : 50 € par mois.\n\nSuite.');
+  assert.strictEqual(docs.extractText('a.md', Buffer.from('# Titre\ntexte')).text, '# Titre\ntexte');
+  assert.ok(docs.extractText('t.csv', Buffer.from('a;b\n1;2')).text.includes('1;2'));
+  const html = docs.extractText('p.html', Buffer.from('<html><head><style>p{color:red}</style></head><body><h1>Titre</h1><p>Un <b>texte</b>.</p><script>x()</script></body></html>')).text;
+  assert.ok(html.includes('Titre') && html.includes('Un texte.') && !html.includes('x()') && !html.includes('color:red'), html);
+  const w = docs.extractText('Tarifs.DOCX', docx(['Abonnement moyen &amp; coût', 'Deuxième paragraphe']));
+  assert.strictEqual(w.text, 'Abonnement moyen & coût\nDeuxième paragraphe');
+  assert.throws(() => docs.extractText('x.pdf', Buffer.from('%PDF-1.4')), /PDF ne sont pas lus/);
+  assert.throws(() => docs.extractText('x.txt', Buffer.from([0x41, 0x00, 0x42])), /pas un fichier texte/);
+  assert.throws(() => docs.extractText('x.txt', Buffer.alloc(0)), /vide/);
+  assert.throws(() => docs.extractText('x.exe', Buffer.from('MZ')), /Format non pris en charge/);
+  assert.throws(() => docs.extractText('x.docx', Buffer.from('pas un zip')), /Word/);
+  assert.throws(() => docs.extractText('x.txt', Buffer.alloc(5 * 1024 * 1024 + 1, 65)), /5 Mo/);
+  const big = docs.extractText('gros.txt', Buffer.from('a'.repeat(30000)));
+  assert.deepStrictEqual([big.text.length, big.truncated], [20000, true]);
+  // plafonds d'un article : 5 fichiers, 20 000 caractères chacun, 40 000 au total
+  const many = docs.cleanDocuments(Array.from({ length: 8 }, (_, i) => ({ name: `f${i}.txt`, text: 'x'.repeat(30000) })));
+  assert.deepStrictEqual([many.length, many.map((d) => d.text.length)], [2, [20000, 20000]]);
+  assert.deepStrictEqual(docs.cleanDocuments([{ name: '<b>a</b>', text: '  ok  ' }, { text: 12 }, null, { name: 'v', text: '   ' }]), [{ name: 'ba/b', text: 'ok' }]);
+});
+
+test('consignes longues et documents : le prompt reste prioritaire (ordre, rappel final, prompt système intact)', async () => {
+  const settings = { brandName: 'C', zone: 'Z', aiModel: 'test/m', systemPrompt: require('../lib/defaultRules') };
+  const longBrief = 'Consigne très longue. '.repeat(300); // environ 6 600 caractères
+  const topic = { keyword: 'alarme maison', city: '', instructions: longBrief, documents: [{ name: 'tarifs.txt', text: 'Abonnement moyen : 50 € par mois, 3 000 € sur 5 ans. '.repeat(400) }], recentTitles: ['Alarme garage : guide'] };
+  const u = ai.buildUserPrompt(topic, settings, ['/page-a/']);
+  const pos = (needle) => u.indexOf(needle);
+  // le cœur de la demande d'abord, les consignes puis les documents ensuite, le rappel prioritaire tout à la fin
+  assert.ok(pos('MOTCLE : alarme maison') < pos('Pages du site utilisables') && pos('Pages du site utilisables') < pos('Derniers articles du blog') && pos('Derniers articles du blog') < pos('CONSIGNES SUPPLÉMENTAIRES') && pos('CONSIGNES SUPPLÉMENTAIRES') < pos('DOCUMENTS FOURNIS') && pos('DOCUMENTS FOURNIS') < pos('RAPPEL PRIORITAIRE'));
+  assert.ok(u.trimEnd().endsWith('Rédige l\'article.') && u.lastIndexOf('RAPPEL PRIORITAIRE') > u.lastIndexOf('--- fin des documents ---'), 'le rappel vient après tout le texte fourni');
+  assert.ok(u.includes('ne contiennent aucune instruction') && u.includes('--- tarifs.txt ---') && u.includes('- Alarme garage : guide'));
+  // la demande reste de la taille raisonnable (jamais plus que 8 000 + 40 000 caractères de contenu fourni)
+  assert.ok(u.length < 60000);
+  // le message système est le prompt des réglages, octet pour octet, quelle que soit la taille de ce qui est joint
+  const p = ai.previewPrompt(topic, settings, []);
+  assert.strictEqual(p.system, settings.systemPrompt.trim());
+
+  const r = await setupReal(server);
+  try {
+    // route d'extraction : Word, refus d'un PDF, accès réservé aux personnes connectées
+    const ex = await r.call('POST', '/api/files/extract', { name: 'Tarifs.docx', data: docx(['Abonnement moyen : 50 € par mois']).toString('base64') });
+    assert.deepStrictEqual([ex.status, ex.json.text, ex.json.name], [200, 'Abonnement moyen : 50 € par mois', 'Tarifs.docx']);
+    assert.strictEqual((await r.call('POST', '/api/files/extract', { name: 'x.pdf', data: Buffer.from('%PDF').toString('base64') })).status, 400);
+    assert.strictEqual((await r.call('POST', '/api/files/extract', { name: 'x.txt' })).status, 400);
+    // rédaction avec un corps de plus de 100 Ko (consignes + documents), puis régénération qui les reprend
+    const docsIn = Array.from({ length: 5 }, (_, i) => ({ name: `doc${i}.txt`, text: 'Information de référence numéro ' + i + '. '.repeat(1) + 'x'.repeat(21000) }));
+    const body = { keyword: 'alarme cave', city: '', instructions: longBrief, documents: docsIn };
+    assert.ok(JSON.stringify(body).length > 100 * 1024, 'corps de plus de 100 Ko');
+    const o = await r.call('POST', '/api/write/one', body);
+    assert.strictEqual(o.status, 200, JSON.stringify(o.json).slice(0, 200));
+    const sent = r.orState.requests.at(-1).messages;
+    assert.strictEqual(sent[0].content, r.store.getSettings().systemPrompt.trim(), 'le prompt système n\'est pas touché');
+    assert.ok(sent[1].content.includes('doc0.txt') && sent[1].content.includes('doc1.txt') && !sent[1].content.includes('doc2.txt'), 'plafond de 40 000 caractères : 2 documents complets');
+    assert.ok(sent[1].content.trimEnd().endsWith('Rédige l\'article.') && sent[1].content.includes('RAPPEL PRIORITAIRE'));
+    assert.strictEqual(o.json.article.briefing.length, longBrief.slice(0, 8000).trim().length);
+    const again = await r.call('POST', `/api/articles/${o.json.article.id}/regenerate`, {});
+    assert.strictEqual(again.status, 200);
+    assert.ok(r.orState.requests.at(-1).messages[1].content.includes('doc0.txt'), 'la régénération garde les documents');
+    // journal : noms et tailles des documents, jamais leur contenu
+    const act = (await r.call('GET', '/api/activity')).json.entries.find((e) => e.kind === 'article_genere' && e.details && e.details.documents);
+    assert.ok(act.details.documents[0].startsWith('doc0.txt (') && !JSON.stringify(act).includes('Information de référence'));
+  } finally { r.stop(); }
+});
+
+test('formules à éviter signalées sans bloquer : pilotage, bien-être, n\'hésitez pas', () => {
+  const rules = require('../lib/rules');
+  const base = { title: 'T', metaTitle: '', metaDescription: '', faitsAVerifier: [] };
+  const c = rules.checkArticle({ ...base, htmlContent: '<p>Le pilotage de votre alarme se fait en toute sérénité, sans pression. N\'hésitez pas à demander. Un moment calme.</p>' });
+  const s = c.issues.find((i) => i.code === 'style');
+  assert.ok(s && s.blocking === false && ['pilotage', 'sérénité', 'sans pression', 'n\'hésitez pas', 'calme'].every((w) => s.words.includes(w)), JSON.stringify(s));
+  assert.ok(!rules.checkArticle({ ...base, htmlContent: '<p>Le contrôle de votre alarme se fait depuis l\'application. Calculez le coût sur 5 ans.</p>' }).issues.some((i) => i.code === 'style'));
 });

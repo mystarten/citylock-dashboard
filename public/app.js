@@ -257,19 +257,45 @@
   }
 
   function writeOne() {
-    const W = S.one || (S.one = { kw: '', city: '', busy: false, err: '', sent: null });
+    const W = S.one || (S.one = { kw: '', city: '', busy: false, err: '', sent: null, docs: [] });
+    W.docs = W.docs || [];
     const kw = el('input', { type: 'text', id: 'one-kw', maxlength: 100, placeholder: 'Par exemple : alarme sans fil pour appartement', 'aria-label': 'Mot-clé de l\'article', autocomplete: 'off' });
     const city = el('input', { type: 'text', id: 'one-city', maxlength: 60, list: 'places-list', placeholder: 'Choisissez dans la liste, ou laissez vide', 'aria-label': 'Ville (facultatif)', autocomplete: 'off' });
     const placesDl = el('datalist', { id: 'places-list' }, (S.places || []).map((x) => el('option', { value: x.name }, x.name)));
     if (!S.places) api('/places').then((r) => { S.places = r.places; if (S.view === 'write') render(); }).catch(() => {});
-    const brief = el('textarea', { id: 'one-brief', rows: 4, maxlength: 1000, placeholder: 'Facultatif. Exemples : « Explique comment résilier un contrat de télésurveillance classique. » · « Parle des voisins et des alarmes sans fil. » · « Termine par un rappel de l\'offre sans abonnement. »', 'aria-label': 'Consignes pour cet article (facultatif)' });
+    const BRIEF_MAX = 8000, DOC_MAX = 5, TOTAL_MAX = 40000;
+    const brief = el('textarea', { id: 'one-brief', rows: 7, maxlength: BRIEF_MAX, placeholder: 'Facultatif. Écrivez ici ce que vous voulez dire à l\'IA pour cet article : un angle, des points à aborder, des chiffres à utiliser, un ton, un public... Exemples : « Explique comment résilier un contrat de télésurveillance classique. » · « Compare le coût sur 5 ans avec 50 € par mois d\'abonnement. »', 'aria-label': 'Consignes pour cet article (facultatif)' });
+    const briefCount = el('div', { class: 'count muted' });
+    const docsBox = el('div', { class: 'docs' });
+    const docsMsg = el('p', { class: 'muted small' });
+    const renderDocs = () => {
+      const total = W.docs.reduce((n, d) => n + d.text.length, 0);
+      docsBox.replaceChildren(...W.docs.map((d, i) => el('div', { class: 'doc' }, icon('file'), el('div', { class: 'grow' }, el('b', {}, d.name), el('div', { class: 'muted small' }, `${d.text.length.toLocaleString('fr-FR')} caractères${d.truncated ? ' (document tronqué à 20 000 caractères)' : ''}`)),
+        el('button', { type: 'button', class: 'btn ghost', 'aria-label': 'Retirer ' + d.name, onclick: () => { W.docs.splice(i, 1); sync(); renderDocs(); } }, icon('x')))));
+      docsMsg.textContent = W.docs.length ? `${W.docs.length} document${W.docs.length > 1 ? 's' : ''} joint${W.docs.length > 1 ? 's' : ''}, ${total.toLocaleString('fr-FR')} caractères sur ${TOTAL_MAX.toLocaleString('fr-FR')} (5 fichiers au maximum). Au-delà, la fin est ignorée.` : '';
+    };
+    const fileIn = el('input', { type: 'file', id: 'one-files', multiple: true, accept: '.txt,.md,.csv,.json,.html,.htm,.docx', class: 'hidden', 'aria-label': 'Joindre des fichiers', onchange: safe(async (e) => {
+      const files = [...(e.target.files || [])]; e.target.value = '';
+      for (const f of files) {
+        if (W.docs.length >= DOC_MAX) { toast(`${DOC_MAX} fichiers au maximum.`, true); break; }
+        if (f.size > 5 * 1024 * 1024) { toast(`${f.name} dépasse 5 Mo.`, true); continue; }
+        docsMsg.textContent = 'Lecture de ' + f.name + '...';
+        try {
+          const r = await api('/files/extract', 'POST', { name: f.name, data: await fileToBase64(f) });
+          W.docs.push({ name: r.name, text: r.text, truncated: r.truncated });
+        } catch (err) { toast(`${f.name} : ${err.message}`, true); }
+      }
+      sync(); renderDocs();
+    }) });
+    const updBriefCount = () => { briefCount.textContent = `${brief.value.length.toLocaleString('fr-FR')} caractères sur ${BRIEF_MAX.toLocaleString('fr-FR')}`; };
     brief.value = W.brief || '';
+    updBriefCount(); renderDocs();
     kw.value = W.kw; city.value = W.city;
     let previewNode = null;
     // L'aperçu « ce qui est envoyé à l'IA » ne vaut que pour ce qui était tapé au moment du clic : dès qu'on modifie un champ, il disparaît.
-    const sync = () => { W.kw = kw.value; W.city = city.value; W.brief = brief.value; if (W.sent) { W.sent = null; if (previewNode) { previewNode.remove(); previewNode = null; } } };
+    const sync = () => { W.kw = kw.value; W.city = city.value; W.brief = brief.value; updBriefCount(); if (W.sent) { W.sent = null; if (previewNode) { previewNode.remove(); previewNode = null; } } };
     [kw, city, brief].forEach((n) => n.addEventListener('input', sync));
-    const body = () => ({ keyword: kw.value, city: city.value, instructions: brief.value.trim() });
+    const body = () => ({ keyword: kw.value, city: city.value, instructions: brief.value.trim(), documents: W.docs.map((d) => ({ name: d.name, text: d.text })) });
 
     const run = el('button', { class: 'btn primary big', type: 'button', disabled: W.busy ? true : false, onclick: safe(async () => {
       sync();
@@ -277,7 +303,7 @@
       W.busy = true; W.err = ''; render();
       try {
         const r = await api('/write/one', 'POST', body());
-        W.busy = false; W.kw = ''; W.city = ''; W.brief = ''; W.sent = null; await refresh();
+        W.busy = false; W.kw = ''; W.city = ''; W.brief = ''; W.docs = []; W.sent = null; await refresh();
         toast(r.draftError ? 'Article rédigé, mais pas encore mis en brouillon sur WordPress : ' + r.draftError : 'Article rédigé. Relisez-le, corrigez-le directement dans le texte si besoin, puis programmez-le.', !!r.draftError);
         go('article', r.article.id); return;
       } catch (e) { W.err = e.message; }
@@ -290,8 +316,10 @@
       el('label', { for: 'one-kw' }, 'Mot-clé de l\'article'), kw,
       el('label', { for: 'one-city' }, 'Ville (facultatif)'), city, placesDl,
       el('p', { class: 'muted small hint' }, 'Zone Citylock : 49 communes (Yvelines, Hauts-de-Seine, Val-d\'Oise, Paris 7e, 8e, 16e, 17e). Une ville hors de la liste est acceptée, mais l\'article ne la citera que comme vous l\'avez écrite.'),
-      el('label', { for: 'one-brief' }, 'Consignes pour cet article (facultatif)'), brief,
-      el('p', { class: 'muted small hint' }, 'Ajoutez ce que vous voulez dire à l\'IA pour cet article seulement : un angle, un point à aborder, une question à traiter. Elle les suit en plus du prompt, sans jamais changer le format, le SEO ni les lieux.'),
+      el('label', { for: 'one-brief' }, 'Consignes pour cet article (facultatif)'), brief, briefCount,
+      el('div', { class: 'row btn-row' }, el('label', { class: 'btn', for: 'one-files' }, icon('file'), 'Joindre des fichiers'), fileIn),
+      docsBox, docsMsg,
+      el('p', { class: 'muted small hint' }, 'Texte (8 000 caractères) et fichiers (.txt, .md, .csv, .docx, .html ; 5 maximum) : ils orientent le contenu de cet article seulement. Le prompt reste toujours prioritaire : même très longs, ils sont placés après lui, avec un rappel final qui impose le format, le SEO, les lieux et les mots interdits. Les PDF ne sont pas lus : copiez le texte dans un .txt ou .docx.'),
       el('div', { class: 'row btn-row' }, run, seeBtn),
       el('p', { class: 'muted small' }, demoOn() ? 'Mode démonstration : texte de test, aucun appel réel.' : 'Un article coûte un appel à l\'IA (quelques centimes). Cela peut prendre jusqu\'à quelques minutes.'));
     if (W.err) add(card, el('div', { class: 'alert mt' }, W.err));

@@ -18,6 +18,7 @@ const dates = require('./lib/dates');
 const journal = require('./lib/journal');
 const seoCheck = require('./lib/seoCheck');
 const places = require('./lib/places');
+const docs = require('./lib/docs');
 const activity = require('./lib/activity');
 const version = require('./lib/version');
 const act = (src, kind, summary, details) => activity.log(src, kind, summary, details);
@@ -32,7 +33,8 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 // Les envois de photos (/api/media) ont leur propre lecteur, plus large, et passent après la connexion.
-app.use((req, res, next) => (req.path === '/api/media' ? next() : express.json({ limit: '100kb' })(req, res, next)));
+const BIG_BODY = new Set(['/api/media', '/api/write/one', '/api/write/preview', '/api/files/extract']); // corps plus gros : lecteur dédié, après la connexion
+app.use((req, res, next) => (BIG_BODY.has(req.path) ? next() : express.json({ limit: '100kb' })(req, res, next)));
 
 // Réponse minimale pour les « pings » (réveil de l'hébergement, surveillance). Aucune donnée.
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
@@ -518,18 +520,21 @@ function resolveTopic(b, s) {
   if (b.topicId) {
     const t = s.topics.find((x) => x.id === b.topicId);
     if (!t) throw fail(404, 'Sujet introuvable : il a peut-être été supprimé.');
-    return t;
+    return { ...t, instructions: briefing(b.instructions), documents: docs.cleanDocuments(b.documents) };
   }
   const keyword = clean(b.keyword, 100);
   if (!keyword) throw fail(400, 'Choisissez un sujet de la liste ou saisissez un mot-clé.');
-  return { id: null, keyword, city: places.canonicalCity(b.city), instructions: briefing(b.instructions) };
+  return { id: null, keyword, city: places.canonicalCity(b.city), instructions: briefing(b.instructions), documents: docs.cleanDocuments(b.documents) };
 }
 
 // Consignes facultatives de l'utilisateur pour UN article (complément du prompt). Texte brut, longueur limitée.
 function briefing(v) {
   if (typeof v !== 'string') return '';
-  return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/g, '').replace(/\s+\n/g, '\n').trim().slice(0, 1000);
+  return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/g, '').replace(/\s+\n/g, '\n').trim().slice(0, MAX_BRIEFING);
 }
+const MAX_BRIEFING = 8000; // consignes supplémentaires : 8 000 caractères (1 000 auparavant)
+// Les derniers titres du blog (hors l'article donné) : le nouvel article ne doit pas leur ressembler.
+const recentTitles = (exceptId) => store.getArticles().filter((x) => x.id !== exceptId && !!x.simulated === isSimulated()).sort((x, y) => String(y.createdAt).localeCompare(String(x.createdAt))).slice(0, 8).map((x) => activity.short(x.title, 120));
 
 // Brouillon automatique : chaque article rédigé est aussitôt mis en brouillon sur WordPress (invisible du public), pour ne jamais être
 // perdu si le tableau de bord est réinitialisé. Un échec n'annule pas l'article : il reste ici « en attente ».
@@ -539,23 +544,26 @@ async function autoDraftIfWanted(rec, s) {
 }
 
 // Mode « Un article » : rédigé, rangé dans « Articles » (en attente), prêt à être modifié, envoyé ou programmé.
-app.post('/api/write/one', wrap(async (req, res) => {
+app.post('/api/write/one', express.json({ limit: '3mb' }), wrap(async (req, res) => {
   const s = store.getSettings();
   const topic = resolveTopic(req.body || {}, s);
+  topic.recentTitles = recentTitles();
   assertWriteReady(s);
   takeWriteSlot(1);
   const art = await ai.generateArticle(topic, s, lastAuditPages());
-  const rec = makeRecord(topic, art, topic.instructions ? { briefing: topic.instructions } : {});
+  const rec = makeRecord(topic, art, { ...(topic.instructions ? { briefing: topic.instructions } : {}), ...(topic.documents.length ? { briefingDocs: topic.documents } : {}) });
   store.saveArticles([...store.getArticles(), rec]);
   const draftErr = await autoDraftIfWanted(rec, s);
-  act(req, 'article_genere', `a rédigé « ${rec.title} » (mot-clé : ${rec.keyword}${rec.city ? `, ville : ${rec.city}` : ''}) · ${rules.countWords(rec.htmlContent)} mots · modèle ${rec.modelUsed}`, { keyword: rec.keyword, city: rec.city || '', consignes: rec.briefing || '', modele: rec.modelUsed });
+  act(req, 'article_genere', `a rédigé « ${rec.title} » (mot-clé : ${rec.keyword}${rec.city ? `, ville : ${rec.city}` : ''}) · ${rules.countWords(rec.htmlContent)} mots · modèle ${rec.modelUsed}`, { keyword: rec.keyword, city: rec.city || '', consignes: activity.short(rec.briefing || '', 600), documents: (topic.documents || []).map((d) => `${d.name} (${d.text.length} caractères)`), modele: rec.modelUsed });
   res.json({ article: articleView(rec), ...(draftErr ? { draftError: draftErr } : {}) });
 }));
 
 // Ce qui serait envoyé à l'IA pour ce sujet (pour vérifier que le sujet et la ville sont bien pris en compte).
-app.post('/api/write/preview', wrap((req, res) => {
+app.post('/api/write/preview', express.json({ limit: '3mb' }), wrap((req, res) => {
   const s = store.getSettings();
-  res.json({ sent: ai.previewPrompt(resolveTopic(req.body || {}, s), s, lastAuditPages()), problems: ai.promptProblems(s.systemPrompt) });
+  const topic = resolveTopic(req.body || {}, s);
+  topic.recentTitles = recentTitles();
+  res.json({ sent: ai.previewPrompt(topic, s, lastAuditPages()), problems: ai.promptProblems(s.systemPrompt) });
 }));
 
 // Mode « Plusieurs articles » : propose un planning. Soit `count` articles (1 à 20), espacés de `spacingDays` jours,
@@ -603,6 +611,7 @@ app.post('/api/write/batch', wrap((req, res) => {
     const pages = lastAuditPages();
     for (const { topic, plannedDate } of todo) {
       try {
+        topic.recentTitles = recentTitles();
         const art = await ai.generateArticle(topic, s, pages);
         const rec = makeRecord(topic, art, { plannedDate });
         store.saveArticles([...store.getArticles(), rec]);
@@ -754,7 +763,7 @@ app.post('/api/articles/:id/regenerate', wrap(async (req, res) => {
     if (!ai.effectiveModel(s)) throw fail(400, 'Aucun modèle OpenRouter choisi. Indiquez-en un dans Réglages, Rédaction.');
   }
   takeWriteSlot(1);
-  const art = await ai.generateArticle({ keyword: a.keyword, city: a.city, instructions: a.briefing || '' }, s, lastAuditPages());
+  const art = await ai.generateArticle({ keyword: a.keyword, city: a.city, instructions: a.briefing || '', documents: a.briefingDocs || [], recentTitles: recentTitles(a.id) }, s, lastAuditPages());
   a.modelUsed = art.modelUsed;
   a.internalLinkSuggestions = art.internalLinkSuggestions;
   a.focusKeyphrase = art.focusKeyphrase || a.keyword; a.imageAlt = art.imageAlt;
@@ -895,6 +904,16 @@ app.delete('/api/articles/:id', wrap(async (req, res) => {
   if (['brouillon_wp', 'programme'].includes(a.status) && a.wpId && !a.simulated) { assertSameMode(a, 'supprimer sur le site'); await wp.deleteDraft(a.wpId); }
   store.saveArticles(store.getArticles().filter((x) => x.id !== a.id));
   res.json({ ok: true });
+}));
+
+// --- Documents joints (consignes d'un article) ---
+// On en extrait le texte et on ne garde aucun fichier. Formats : .txt .md .csv .json .html .docx (pas de PDF).
+app.post('/api/files/extract', express.json({ limit: '8mb' }), wrap((req, res) => {
+  const b = req.body || {};
+  if (typeof b.data !== 'string' || !b.data) throw fail(400, 'Aucun fichier reçu.');
+  let r;
+  try { r = docs.extractText(String(b.name || ''), Buffer.from(b.data, 'base64')); } catch (e) { throw fail(400, e.message); }
+  res.json({ name: String(b.name || 'document').replace(/[\u0000-\u001f\u007f<>]/g, '').slice(0, 80), text: r.text, truncated: r.truncated, chars: r.text.length, max: docs.MAX_FILE_CHARS });
 }));
 
 // --- Photos ---

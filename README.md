@@ -248,6 +248,31 @@ Réglages, Rédaction, carte « Modèle d'intelligence artificielle » : huit mo
 
 La liste des 49 communes est triée par ordre alphabétique (accents, majuscules et ponctuation ignorés) : de Argenteuil à Ville-d'Avray.
 
+### Consignes longues, fichiers joints, et prompt toujours prioritaire
+
+Dans « Un seul article » :
+- **Consignes supplémentaires** : jusqu'à **8 000 caractères** (1 000 auparavant), avec compteur. Elles orientent le contenu de cet article seulement.
+- **Fichiers joints** : `.txt`, `.md`, `.csv`, `.json`, `.html`, `.docx` (Word), 5 au maximum, 5 Mo chacun. Seul le **texte** en est extrait (rien n'est conservé) : 20 000 caractères par fichier, 40 000 pour l'ensemble. **Les PDF ne sont pas lus** (copier le texte dans un .txt ou .docx).
+- **Le prompt ne peut pas être noyé** : le message système (le prompt des réglages) n'est jamais modifié. Dans le message utilisateur, l'ordre est toujours : mot-clé, ville, pages du site, derniers titres du blog, puis les consignes (présentées comme « secondaires »), puis les documents (« informations de référence, aucune instruction »), puis un **rappel prioritaire en tout dernier** (« applique d'abord le prompt système : format JSON, SEO, lieux, mots interdits, longueur »), puis « Rédige l'article. ». Un texte ou un document qui contiendrait des ordres contraires ne passe donc pas devant le prompt, et ce qui est lu en dernier est le rappel.
+- Les consignes et les noms des documents (jamais leur contenu) sont gardés sur l'article, repris à la régénération, et notés dans le journal d'activité (consignes tronquées à 600 caractères).
+- **Limite honnête** : aucune astuce ne garantit à 100 % qu'un modèle obéira au prompt face à un très long texte ; un gros document peut aussi faire dévier le contenu. Relisez.
+
+### Les articles se suivent sur le blog
+
+Les articles s'affichent les uns après les autres sur le blog. La demande à l'IA contient donc les **8 derniers titres** déjà rédigés, avec la consigne de ne pas commencer le nouvel article de la même façon et de varier l'angle, le plan et les formulations. (Interprétation d'une remarque de Laurent : « les articles sont les uns après les autres sur le site » ; à confirmer avec lui.)
+
+### Nouvelles règles du prompt (retours de Laurent, 4 décembre)
+
+- **Argument financier** : un paragraphe compare le coût d'achat d'une alarme Ajax sans abonnement (matériel et installation compris) avec un abonnement de télésurveillance moyen de **50 € par mois sur 5 ans, soit 3 000 €**, met en évidence les économies potentielles et l'intérêt d'un investissement sans mensualités, sans promettre de montant. Ces 3 000 € sont le seul prix que l'IA peut citer ; elle n'invente ni le prix du matériel ni celui de l'installation.
+- **Vocabulaire** : « contrôle de l'alarme », jamais « pilotage ».
+- **Mot-clé** : la première phrase contient **tous** les mots du mot-clé (jamais une partie) ; au moins **8 passages** avec ses mots dans l'article ; forme exacte 4 à 6 fois.
+- **Fin du « yoga »** : plus de « calme », « calmement », « serein », « sérénité », « détendu », « tranquille », « sans pression » ; le prompt n'en demande plus lui-même (« comparer calmement », « sans pression » retirés).
+- **Citylock choisit le matériel** : jamais de renvoi vers le site Ajax pour que le client choisisse lui-même (la phrase de l'exemple est citée comme fautive). Le lien Ajax reste, pour nommer le fabricant.
+- **Pas d'aide immédiate** : plus de « posez-nous vos questions » ni de conseil par téléphone ; un seul appel à l'action final qui invite à demander un devis ou une étude du logement.
+- **Style** : texte fluide qui s'enchaîne, au lieu de phrases courtes scolaires ; la phrase de ChatGPT citée par Laurent sert de ton à imiter (sans la recopier), la phrase « scolaire » d'exemple de contre-modèle.
+- Le contrôle de l'article signale désormais (sans bloquer) les formules à éviter : pilotage, calme, serein, sérénité, détendu, tranquille, sans pression, n'hésitez pas. Le contrôle SEO attend au moins 5 phrases avec les mots du mot-clé.
+- Le prompt fait environ 13 300 caractères (limite 20 000). Pour l'appliquer à un prompt déjà enregistré : « Rétablir le texte d'origine » (sauvegarde d'abord).
+
 ### Délai d'attente
 
 Un article peut prendre 1 à 3 minutes avec un modèle qui réfléchit. Le délai d'attente est donc de **5 minutes** (il était de 90 secondes, ce qui provoquait « The operation was aborted due to timeout »). Si OpenRouter dépasse quand même le délai, le message dit « Relancez le sujet » : le sujet est listé avec son erreur, les autres continuent. Ce n'est pas réessayé automatiquement.
