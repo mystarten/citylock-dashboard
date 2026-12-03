@@ -214,11 +214,13 @@ Le prompt par défaut demande des formes **correctes en français** (« remplace
 
 ### Modèles conseillés (dont ChatGPT) et prix
 
-Réglages, Rédaction, carte « Modèle d'intelligence artificielle » : six modèles conseillés, un clic **teste puis active** le modèle (le modèle actuel est gardé si le test échoue). Identifiants et prix relevés dans le catalogue public d'OpenRouter le **3 décembre 2026** ; le coût par article est une **estimation** (environ 3 000 jetons envoyés, 3 500 écrits, plus la réflexion pour les modèles qui raisonnent).
+Réglages, Rédaction, carte « Modèle d'intelligence artificielle » : huit modèles conseillés, un clic **teste puis active** le modèle (le modèle actuel est gardé si le test échoue). Identifiants et prix relevés dans le catalogue public d'OpenRouter le **3 décembre 2026** ; le coût par article est une **estimation** (environ 3 000 jetons envoyés, 3 500 écrits, plus la réflexion pour les modèles qui raisonnent).
 
 | Modèle | Identifiant | Prix OpenRouter (entrée / sortie, par million de jetons) | Coût estimé par article |
 |---|---|---|---|
 | Claude Haiku 5.5 | `anthropic/claude-haiku-5.5` | 0,10 $ / 0,50 $ | environ 0,5 centime |
+| ChatGPT 6 Luna | `openai/gpt-6-luna` | 0,10 $ / 0,50 $ | environ 0,4 à 0,5 centime (réfléchit avant d'écrire) |
+| ChatGPT 6.1 Terra | `openai/gpt-6.1-terra` | 1,00 $ / 5,00 $ | environ 2 à 4 centimes |
 | ChatGPT 4.1 mini | `openai/gpt-4.1-mini` | 0,40 $ / 1,60 $ | environ 0,7 centime |
 | ChatGPT 5 mini | `openai/gpt-5-mini` | 0,25 $ / 2,00 $ | environ 1 à 2 centimes (réfléchit avant d'écrire) |
 | ChatGPT 4o mini | `openai/gpt-4o-mini` | 0,15 $ / 0,60 $ | environ 0,3 centime |

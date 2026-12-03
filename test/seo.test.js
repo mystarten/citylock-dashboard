@@ -482,11 +482,11 @@ test('modèles : identifiants OpenRouter corrigés, ChatGPT pris en charge, vill
   assert.strictEqual(models.normalizeModelId('anthropic/claude-haiku-4.5'), 'anthropic/claude-haiku-4.5');
   assert.deepStrictEqual([ai.effectiveModel({ aiModel: 'anthropic/claude-haiku-5-5' }), ai.DEFAULT_MODEL, ai.DEFAULT_EDIT_MODEL], ['anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5']);
   // paramètres selon le modèle : pas de température pour GPT-5 et Claude 5, plafond de réponse réduit pour GPT-4o
-  assert.deepStrictEqual(['openai/gpt-5-mini', 'openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'anthropic/claude-haiku-5.5'].map(models.supportsTemperature), [false, true, true, false]);
+  assert.deepStrictEqual(['openai/gpt-5-mini', 'openai/gpt-6-luna', 'openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'anthropic/claude-haiku-5.5'].map(models.supportsTemperature), [false, false, true, true, false]);
   assert.deepStrictEqual([models.maxTokensFor('openai/gpt-4o-mini', 32000), models.maxTokensFor('openai/gpt-4.1-mini', 32000)], [16000, 32000]);
   // modèles conseillés : ChatGPT 4.1 mini, 5 mini, 4o mini, 5 nano ; chacun avec son prix estimé
   const ids = models.PRESETS.map((p) => p.id);
-  for (const id of ['openai/gpt-4.1-mini', 'openai/gpt-5-mini', 'openai/gpt-4o-mini', 'openai/gpt-5-nano', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5']) assert.ok(ids.includes(id), id);
+  for (const id of ['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-4.1-mini', 'openai/gpt-5-mini', 'openai/gpt-4o-mini', 'openai/gpt-5-nano', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5']) assert.ok(ids.includes(id), id);
   assert.ok(models.PRESETS.every((p) => p.cost && p.note && p.label && ai.MODEL_PATTERN.test(p.id)));
   // les villes sont dans l'ordre alphabétique (accents et majuscules ignorés)
   const names = require('../lib/places').PLACES.map((p) => p.name);
